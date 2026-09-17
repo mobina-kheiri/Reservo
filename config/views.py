@@ -7,7 +7,7 @@ def health_check(request):
         with connection.cursor() as cursor:
             cursor.execute("SELECT 1")
         db_ok = True
-    except Exception:
+    except Exception:  # noqa: BLE001 -- any failure means "unhealthy"
         db_ok = False
 
     payload = {
