@@ -2,3 +2,7 @@
 line-length = 88
 target-version = "py312"
 exclude = ["venv", "migrations"]
+
+[tool.ruff.lint]
+# Django and DRF are built on class-level lists (Meta.fields, permission_classes, ...)
+ignore = ["RUF012"]

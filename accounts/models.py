@@ -14,7 +14,7 @@ class User(AbstractUser):
     role = models.CharField(max_length=20, choices=Role.choices)
 
     USERNAME_FIELD = "email"
-    REQUIRED_FIELDS = ["username"]  # noqa: RUF012 -- standard Django API, read-only
+    REQUIRED_FIELDS = ["username"]
 
     objects = UserManager()
 
