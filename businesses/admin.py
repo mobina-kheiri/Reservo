@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from businesses.models import Category
+from businesses.models import BusinessProfile, Category
 
 
 @admin.register(Category)
@@ -9,3 +9,10 @@ class CategoryAdmin(admin.ModelAdmin):
     list_filter = ("is_active",)
     search_fields = ("name", "slug")
     prepopulated_fields = {"slug": ("name",)}
+
+
+@admin.register(BusinessProfile)
+class BusinessProfileAdmin(admin.ModelAdmin):
+    list_display = ("name", "owner", "category", "city", "average_rating")
+    list_filter = ("category", "city")
+    search_fields = ("name", "city", "owner__email")
