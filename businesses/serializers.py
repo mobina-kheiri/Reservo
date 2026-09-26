@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from businesses.models import BusinessProfile, Category
+from businesses.models import BusinessProfile, Category, Service
 
 
 class BusinessProfileSerializer(serializers.ModelSerializer):
@@ -18,3 +18,23 @@ class CategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
         fields = ["id", "name", "slug", "description"]
+
+
+class ServiceSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Service
+        fields = [
+            "id",
+            "business",
+            "name",
+            "description",
+            "duration",
+            "price",
+            "is_active",
+        ]
+
+    def validate_business(self, business):
+        user = self.context["request"].user
+        if not business.is_owned_by(user):
+            raise serializers.ValidationError("You do not own this business.")
+        return business

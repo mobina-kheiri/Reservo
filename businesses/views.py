@@ -2,9 +2,13 @@ from rest_framework import viewsets
 from rest_framework.permissions import AllowAny
 
 from accounts.permissions import IsBusinessOwner
-from businesses.models import BusinessProfile, Category
+from businesses.models import BusinessProfile, Category, Service
 from businesses.permissions import IsOwner
-from businesses.serializers import BusinessProfileSerializer, CategorySerializer
+from businesses.serializers import (
+    BusinessProfileSerializer,
+    CategorySerializer,
+    ServiceSerializer,
+)
 
 
 class BusinessProfileViewSet(viewsets.ModelViewSet):
@@ -27,3 +31,22 @@ class CategoryViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = CategorySerializer
     permission_classes = [AllowAny]
     lookup_field = "slug"
+
+
+class ServiceViewSet(viewsets.ModelViewSet):
+    queryset = Service.objects.select_related("business")
+    serializer_class = ServiceSerializer
+
+    def get_permissions(self):
+        if self.action in ("list", "retrieve"):
+            return [AllowAny()]
+        if self.action in ("update", "partial_update", "destroy"):
+            return [IsBusinessOwner(), IsOwner()]
+        return [IsBusinessOwner()]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        business_id = self.request.query_params.get("business")
+        if business_id:
+            queryset = queryset.filter(business_id=business_id)
+        return queryset
