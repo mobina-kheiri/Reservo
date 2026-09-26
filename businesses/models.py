@@ -44,6 +44,9 @@ class BusinessProfile(models.Model):
     def __str__(self):
         return self.name
 
+    def is_owned_by(self, user):
+        return self.owner_id == user.id
+
 
 class Service(models.Model):
     business = models.ForeignKey(
@@ -62,3 +65,6 @@ class Service(models.Model):
 
     def __str__(self):
         return self.name
+
+    def is_owned_by(self, user):
+        return self.business.owner_id == user.id
