@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from businesses.models import BusinessProfile, Category, Service
+from businesses.models import BusinessProfile, Category, Service, TimeSlot
 
 
 @admin.register(Category)
@@ -23,3 +23,11 @@ class ServiceAdmin(admin.ModelAdmin):
     list_display = ("name", "business", "duration", "price", "is_active")
     list_filter = ("is_active",)
     search_fields = ("name", "business__name")
+
+
+@admin.register(TimeSlot)
+class TimeSlotAdmin(admin.ModelAdmin):
+    list_display = ("service", "start_time", "end_time", "is_booked")
+    list_filter = ("is_booked",)
+    search_fields = ("service__name", "service__business__name")
+    list_select_related = ("service",)

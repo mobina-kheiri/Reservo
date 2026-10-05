@@ -68,3 +68,23 @@ class Service(models.Model):
 
     def is_owned_by(self, user):
         return self.business.owner_id == user.id
+
+
+class TimeSlot(models.Model):
+    service = models.ForeignKey(
+        Service,
+        on_delete=models.CASCADE,
+        related_name="time_slots",
+    )
+    start_time = models.DateTimeField()
+    end_time = models.DateTimeField()
+    is_booked = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["start_time"]
+
+    def __str__(self):
+        return f"{self.service.name} - {self.start_time}"
+
+    def is_owned_by(self, user):
+        return self.service.business.owner_id == user.id
