@@ -2,12 +2,13 @@ from rest_framework import viewsets
 from rest_framework.permissions import AllowAny
 
 from accounts.permissions import IsBusinessOwner
-from businesses.models import BusinessProfile, Category, Service
+from businesses.models import BusinessProfile, Category, Service, TimeSlot
 from businesses.permissions import IsOwner
 from businesses.serializers import (
     BusinessProfileSerializer,
     CategorySerializer,
     ServiceSerializer,
+    TimeSlotSerializer,
 )
 
 
@@ -49,4 +50,22 @@ class ServiceViewSet(viewsets.ModelViewSet):
         business_id = self.request.query_params.get("business")
         if business_id:
             queryset = queryset.filter(business_id=business_id)
+        return queryset
+
+
+class TimeSlotViewSet(viewsets.ModelViewSet):
+    queryset = TimeSlot.objects.select_related("service__business")
+    serializer_class = TimeSlotSerializer
+    http_method_names = ["get", "post", "head", "options"]
+
+    def get_permissions(self):
+        if self.action in ("list", "retrieve"):
+            return [AllowAny()]
+        return [IsBusinessOwner()]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        service_id = self.request.query_params.get("service")
+        if service_id:
+            queryset = queryset.filter(service_id=service_id)
         return queryset
