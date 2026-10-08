@@ -2,6 +2,8 @@
 line-length = 88
 target-version = "py312"
 exclude = ["venv", "migrations"]
+# pre-commit passes file names directly; still skip the excluded ones
+force-exclude = true
 
 [tool.ruff.lint]
 # Django and DRF are built on class-level lists (Meta.fields, permission_classes, ...)
