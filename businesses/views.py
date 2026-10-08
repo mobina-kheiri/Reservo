@@ -1,4 +1,5 @@
 from rest_framework import viewsets
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
 
 from businesses.mixins import OwnerWritePermissionMixin
@@ -41,7 +42,6 @@ class ServiceViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
 class TimeSlotViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
     queryset = TimeSlot.objects.select_related("service__business")
     serializer_class = TimeSlotSerializer
-    http_method_names = ["get", "post", "head", "options"]
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -49,3 +49,8 @@ class TimeSlotViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
         if service_id:
             queryset = queryset.filter(service_id=service_id)
         return queryset
+
+    def perform_destroy(self, instance):
+        if instance.is_booked:
+            raise ValidationError("A booked time slot cannot be deleted.")
+        instance.delete()

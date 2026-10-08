@@ -48,6 +48,10 @@ class TimeSlotSerializer(serializers.ModelSerializer):
         read_only_fields = ["end_time", "is_booked"]
 
     def validate_service(self, service):
+        if self.instance and service.id != self.instance.service_id:
+            raise serializers.ValidationError(
+                "The service of a time slot cannot be changed."
+            )
         user = self.context["request"].user
         if not service.is_owned_by(user):
             raise serializers.ValidationError("You do not own this service.")
@@ -59,5 +63,13 @@ class TimeSlotSerializer(serializers.ModelSerializer):
         return start_time
 
     def validate(self, attrs):
-        attrs["end_time"] = attrs["start_time"] + attrs["service"].duration
+        if self.instance and self.instance.is_booked:
+            raise serializers.ValidationError("A booked time slot cannot be changed.")
+        if "start_time" in attrs:
+            start_time = attrs["start_time"]
+            service = attrs.get(
+                "service", self.instance.service if self.instance else None
+            )
+
+            attrs["end_time"] = start_time + service.duration
         return attrs
