@@ -71,5 +71,19 @@ class TimeSlotSerializer(serializers.ModelSerializer):
                 "service", self.instance.service if self.instance else None
             )
 
-            attrs["end_time"] = start_time + service.duration
+            end_time = start_time + service.duration
+
+            overlapping = TimeSlot.objects.filter(
+                service=service,
+                start_time__lt=end_time,
+                end_time__gt=start_time,
+            )
+            if self.instance:
+                overlapping = overlapping.exclude(pk=self.instance.pk)
+            if overlapping.exists():
+                raise serializers.ValidationError(
+                    "This time overlaps another time slot of the same service."
+                )
+
+            attrs["end_time"] = end_time
         return attrs
