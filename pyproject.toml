@@ -8,3 +8,8 @@ force-exclude = true
 [tool.ruff.lint]
 # Django and DRF are built on class-level lists (Meta.fields, permission_classes, ...)
 ignore = ["RUF012"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings"
+# Django apps use tests.py; pytest only looks for test_*.py by default
+python_files = ["tests.py", "test_*.py"]
