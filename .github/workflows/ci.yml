@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      SECRET_KEY: ci-placeholder-secret-key
+      SECRET_KEY: ci-placeholder-secret-key-not-for-production
       DEBUG: "False"
       ALLOWED_HOSTS: localhost
       DB_NAME: ci
