@@ -5,6 +5,8 @@ from accounts.models import User
 pytestmark = pytest.mark.django_db
 
 REGISTER_URL = "/api/v1/auth/register/"
+LOGIN_URL = "/api/v1/auth/login/"
+ME_URL = "/api/v1/auth/me/"
 PASSWORD = "x-Strong-pass-123"
 
 
@@ -69,3 +71,66 @@ def test_register_ignores_is_superuser_and_is_staff(api_client, register_data):
     user = User.objects.get(email=register_data["email"])
     assert not user.is_superuser
     assert not user.is_staff
+
+
+@pytest.fixture
+def user():
+    return User.objects.create_user(
+        "ali@example.com", "ali", PASSWORD, role=User.Role.CUSTOMER
+    )
+
+
+@pytest.fixture
+def tokens(api_client, user):
+    response = api_client.post(LOGIN_URL, {"email": user.email, "password": PASSWORD})
+    return response.data
+
+
+def test_login_returns_access_and_refresh_tokens(api_client, user):
+    response = api_client.post(LOGIN_URL, {"email": user.email, "password": PASSWORD})
+
+    assert response.status_code == 200
+    assert "access" in response.data
+    assert "refresh" in response.data
+
+
+def test_login_rejects_wrong_password(api_client, user):
+    response = api_client.post(
+        LOGIN_URL, {"email": user.email, "password": "wrong-password"}
+    )
+
+    assert response.status_code == 401
+    assert "access" not in response.data
+
+
+def test_me_requires_a_token(api_client):
+    response = api_client.get(ME_URL)
+
+    assert response.status_code == 401
+
+
+def test_me_rejects_a_garbage_token(api_client):
+    api_client.credentials(HTTP_AUTHORIZATION="Bearer not-a-real-token")
+
+    response = api_client.get(ME_URL)
+
+    assert response.status_code == 401
+
+
+def test_me_returns_the_logged_in_user(api_client, user, tokens):
+    api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
+
+    response = api_client.get(ME_URL)
+
+    assert response.status_code == 200
+    assert response.data["email"] == user.email
+    assert "password" not in response.data
+
+
+def test_me_rejects_a_refresh_token(api_client, tokens):
+    api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['refresh']}")
+
+    response = api_client.get(ME_URL)
+
+    assert response.status_code == 401
+    assert response.data["messages"][0]["message"] == "Token has wrong type"
