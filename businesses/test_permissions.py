@@ -1,17 +1,28 @@
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from django.utils import timezone
 
-from businesses.models import BusinessProfile, Service
+from businesses.models import BusinessProfile, Service, TimeSlot
 
 pytestmark = pytest.mark.django_db
 
 BUSINESSES_URL = "/api/v1/businesses/"
 SERVICES_URL = "/api/v1/services/"
+TIME_SLOTS_URL = "/api/v1/time-slots/"
 
 
 def business_url(business):
     return f"{BUSINESSES_URL}{business.id}/"
+
+
+def time_slot_url(time_slot):
+    return f"{TIME_SLOTS_URL}{time_slot.id}/"
+
+
+def in_days(days):
+    return (timezone.now() + timedelta(days=days)).isoformat()
 
 
 def test_anyone_can_list_and_read_businesses(api_client, business):
@@ -150,3 +161,157 @@ def test_other_owner_cannot_create_service_for_another_business(
     assert response.status_code == 400
     assert "business" in response.data
     assert Service.objects.count() == initial_count
+
+
+@pytest.mark.parametrize(
+    ("who", "expected_status"), [("anonymous", 401), ("customer", 403)]
+)
+def test_only_business_owners_can_create_a_time_slot(
+    api_client, request, service, who, expected_status
+):
+    api_client.force_authenticate(request.getfixturevalue(who))
+
+    response = api_client.post(
+        TIME_SLOTS_URL,
+        {"service": service.id, "start_time": in_days(5)},
+        format="json",
+    )
+
+    assert response.status_code == expected_status
+    assert not TimeSlot.objects.exists()
+
+
+def test_other_owner_cannot_create_a_time_slot_for_another_service(
+    api_client, other_owner, service
+):
+    api_client.force_authenticate(other_owner)
+
+    response = api_client.post(
+        TIME_SLOTS_URL,
+        {"service": service.id, "start_time": in_days(5)},
+        format="json",
+    )
+
+    assert response.status_code == 400
+    assert "service" in response.data
+    assert not TimeSlot.objects.exists()
+
+
+def test_time_slot_cannot_start_in_the_past(api_client, owner, service):
+    api_client.force_authenticate(owner)
+
+    response = api_client.post(
+        TIME_SLOTS_URL,
+        {"service": service.id, "start_time": in_days(-1)},
+        format="json",
+    )
+
+    assert response.status_code == 400
+    assert "start_time" in response.data
+    assert not TimeSlot.objects.exists()
+
+
+@pytest.mark.parametrize(
+    ("who", "expected_status"),
+    [("anonymous", 401), ("customer", 403), ("other_owner", 403)],
+)
+def test_only_the_owner_can_edit_a_time_slot(
+    api_client, request, time_slot, who, expected_status
+):
+    original_start = time_slot.start_time
+    api_client.force_authenticate(request.getfixturevalue(who))
+
+    response = api_client.patch(
+        time_slot_url(time_slot), {"start_time": in_days(6)}, format="json"
+    )
+
+    assert response.status_code == expected_status
+    time_slot.refresh_from_db()
+    assert time_slot.start_time == original_start
+
+
+@pytest.mark.parametrize(
+    ("who", "expected_status"),
+    [("anonymous", 401), ("customer", 403), ("other_owner", 403)],
+)
+def test_only_the_owner_can_delete_a_time_slot(
+    api_client, request, time_slot, who, expected_status
+):
+    api_client.force_authenticate(request.getfixturevalue(who))
+
+    response = api_client.delete(time_slot_url(time_slot))
+
+    assert response.status_code == expected_status
+    assert TimeSlot.objects.filter(pk=time_slot.pk).exists()
+
+
+def test_owner_can_delete_a_free_time_slot(api_client, owner, time_slot):
+    api_client.force_authenticate(owner)
+
+    response = api_client.delete(time_slot_url(time_slot))
+
+    assert response.status_code == 204
+    assert not TimeSlot.objects.filter(pk=time_slot.pk).exists()
+
+
+def test_time_slot_cannot_move_to_another_service(
+    api_client, owner, business, time_slot
+):
+    nails = Service.objects.create(
+        business=business,
+        name="Nails",
+        duration=timedelta(minutes=45),
+        price=Decimal("15.00"),
+    )
+    api_client.force_authenticate(owner)
+
+    response = api_client.patch(
+        time_slot_url(time_slot), {"service": nails.id}, format="json"
+    )
+
+    assert response.status_code == 400
+    assert "service" in response.data
+    time_slot.refresh_from_db()
+    assert time_slot.service_id != nails.id
+
+
+def test_time_slot_can_be_saved_with_the_same_service(
+    api_client, owner, service, time_slot
+):
+    api_client.force_authenticate(owner)
+
+    response = api_client.patch(
+        time_slot_url(time_slot), {"service": service.id}, format="json"
+    )
+
+    assert response.status_code == 200
+
+
+def test_owner_cannot_delete_a_booked_time_slot(
+    api_client,
+    owner,
+    booked_time_slot,
+):
+    api_client.force_authenticate(user=owner)
+
+    response = api_client.delete(time_slot_url(booked_time_slot))
+
+    assert response.status_code == 400
+    assert response.data == ["A booked time slot cannot be deleted."]
+    assert TimeSlot.objects.filter(pk=booked_time_slot.pk).exists()
+
+
+def test_owner_cannot_edit_a_booked_time_slot(api_client, owner, booked_time_slot):
+    original_start = booked_time_slot.start_time
+    api_client.force_authenticate(owner)
+
+    response = api_client.patch(
+        time_slot_url(booked_time_slot), {"start_time": in_days(6)}, format="json"
+    )
+
+    assert response.status_code == 400
+    assert response.data == {
+        "non_field_errors": ["A booked time slot cannot be changed."]
+    }
+    booked_time_slot.refresh_from_db()
+    assert booked_time_slot.start_time == original_start
