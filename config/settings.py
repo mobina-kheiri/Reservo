@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "accounts",
     "businesses",
+    "bookings",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
