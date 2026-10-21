@@ -1,6 +1,10 @@
+from types import SimpleNamespace
+
 import pytest
+from django.contrib.auth.models import AnonymousUser
 
 from accounts.models import User
+from accounts.permissions import IsCustomer
 
 pytestmark = pytest.mark.django_db
 
@@ -134,3 +138,23 @@ def test_me_rejects_a_refresh_token(api_client, tokens):
 
     assert response.status_code == 401
     assert response.data["messages"][0]["message"] == "Token has wrong type"
+
+
+@pytest.fixture
+def anonymous_user():
+    return AnonymousUser()
+
+
+@pytest.mark.parametrize(
+    ("user_fixture", "expected"),
+    [
+        ("customer", True),
+        ("owner", False),
+        ("anonymous_user", False),
+    ],
+)
+def test_is_customer_permission(request, user_fixture, expected):
+    user = request.getfixturevalue(user_fixture)
+    fake_request = SimpleNamespace(user=user)
+
+    assert IsCustomer().has_permission(fake_request, None) is expected

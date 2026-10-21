@@ -1,0 +1,96 @@
+from datetime import timedelta
+
+import pytest
+from django.utils import timezone
+
+from bookings.models import Booking
+from businesses.models import TimeSlot
+
+pytestmark = pytest.mark.django_db
+
+BOOKINGS_URL = "/api/v1/bookings/"
+
+
+def test_customer_can_book_a_free_time_slot(api_client, customer, time_slot):
+    api_client.force_authenticate(customer)
+
+    response = api_client.post(BOOKINGS_URL, {"time_slot": time_slot.id}, format="json")
+
+    assert response.status_code == 201
+    assert response.data["status"] == "confirmed"
+    booking = Booking.objects.get(pk=response.data["id"])
+    assert booking.customer == customer
+    time_slot.refresh_from_db()
+    assert time_slot.is_booked
+
+
+@pytest.mark.parametrize(
+    ("who", "expected_status"),
+    [("anonymous", 401), ("owner", 403), ("other_owner", 403)],
+)
+def test_only_customers_can_book(api_client, request, time_slot, who, expected_status):
+    api_client.force_authenticate(request.getfixturevalue(who))
+
+    response = api_client.post(BOOKINGS_URL, {"time_slot": time_slot.id}, format="json")
+
+    assert response.status_code == expected_status
+    assert not Booking.objects.exists()
+
+
+def test_cannot_book_an_already_booked_time_slot(
+    api_client, customer, booked_time_slot
+):
+    api_client.force_authenticate(customer)
+
+    response = api_client.post(
+        BOOKINGS_URL, {"time_slot": booked_time_slot.id}, format="json"
+    )
+
+    assert response.status_code == 400
+    assert response.data == {"time_slot": ["This time slot is already booked."]}
+    assert not Booking.objects.exists()
+
+
+def test_cannot_book_a_time_slot_that_has_started(api_client, customer, service):
+    start = timezone.now() - timedelta(hours=1)
+    past_slot = TimeSlot.objects.create(
+        service=service, start_time=start, end_time=start + service.duration
+    )
+    api_client.force_authenticate(customer)
+
+    response = api_client.post(BOOKINGS_URL, {"time_slot": past_slot.id}, format="json")
+
+    assert response.status_code == 400
+    assert response.data == {"time_slot": ["This time slot has already started."]}
+    assert not Booking.objects.exists()
+
+
+def test_cannot_book_a_time_slot_of_an_inactive_service(
+    api_client, customer, service, time_slot
+):
+    service.is_active = False
+    service.save()
+    api_client.force_authenticate(customer)
+
+    response = api_client.post(BOOKINGS_URL, {"time_slot": time_slot.id}, format="json")
+
+    assert response.status_code == 400
+    assert response.data == {"time_slot": ["This service is not available."]}
+    assert not Booking.objects.exists()
+
+
+def test_client_cannot_choose_status_or_customer(
+    api_client, customer, other_owner, time_slot
+):
+    api_client.force_authenticate(customer)
+
+    response = api_client.post(
+        BOOKINGS_URL,
+        {"time_slot": time_slot.id, "status": "completed", "customer": other_owner.id},
+        format="json",
+    )
+
+    assert response.status_code == 201
+    booking = Booking.objects.get(pk=response.data["id"])
+    assert booking.status == Booking.Status.CONFIRMED
+    assert booking.customer == customer
