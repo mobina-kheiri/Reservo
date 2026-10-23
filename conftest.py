@@ -24,7 +24,13 @@ def anonymous():
 @pytest.fixture
 def customer(db):
     return User.objects.create_user(
-        "customer@example.com", "customer", PASSWORD, role=User.Role.CUSTOMER
+        "customer@example.com",
+        "customer",
+        PASSWORD,
+        role=User.Role.CUSTOMER,
+        first_name="Sara",
+        last_name="Ahmadi",
+        phone_number="+98 912 000 0000",
     )
 
 

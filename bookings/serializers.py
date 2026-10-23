@@ -10,10 +10,35 @@ class BookingSerializer(serializers.ModelSerializer):
     time_slot = serializers.PrimaryKeyRelatedField(
         queryset=TimeSlot.objects.select_related("service")
     )
+    service_name = serializers.CharField(
+        source="time_slot.service.name", read_only=True
+    )
+    business_name = serializers.CharField(
+        source="time_slot.service.business.name", read_only=True
+    )
+    start_time = serializers.DateTimeField(
+        source="time_slot.start_time", read_only=True
+    )
+    end_time = serializers.DateTimeField(source="time_slot.end_time", read_only=True)
+    # Owners see only the customer's name, no contact details (data minimization)
+    customer_name = serializers.CharField(
+        source="customer.get_full_name", read_only=True
+    )
 
     class Meta:
         model = Booking
-        fields = ["id", "time_slot", "status", "created_at", "cancelled_at"]
+        fields = [
+            "id",
+            "time_slot",
+            "service_name",
+            "business_name",
+            "start_time",
+            "end_time",
+            "customer_name",
+            "status",
+            "created_at",
+            "cancelled_at",
+        ]
         read_only_fields = ["status", "created_at", "cancelled_at"]
 
     def validate_time_slot(self, time_slot):
