@@ -1,10 +1,13 @@
 from django.db.models import Q
 from rest_framework import mixins, viewsets
+from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
 from accounts.permissions import IsCustomer
 from bookings.models import Booking
 from bookings.serializers import BookingSerializer
+from bookings.services import cancel_booking
 
 
 class BookingViewSet(
@@ -29,3 +32,10 @@ class BookingViewSet(
             "customer",
             "time_slot__service__business",
         )
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        # get_object() uses get_queryset(): strangers get a 404 here
+        booking = self.get_object()
+        cancel_booking(booking, request.user)
+        return Response(self.get_serializer(booking).data)
