@@ -5,7 +5,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.utils.dateparse import parse_datetime
 
-from bookings.services import book_time_slot
+from bookings.services import book_time_slot, cancel_booking
 from businesses.models import TimeSlot
 
 pytestmark = pytest.mark.django_db
@@ -19,6 +19,20 @@ def booking_url(booking):
 
 def listed_ids(response):
     return [item["id"] for item in response.data]
+
+
+def book_more(customer, time_slot, count):
+    """Book `count` more slots of the same service, one hour apart."""
+    bookings = []
+    for hours in range(1, count + 1):
+        start = time_slot.start_time + timedelta(hours=hours)
+        slot = TimeSlot.objects.create(
+            service=time_slot.service,
+            start_time=start,
+            end_time=start + time_slot.service.duration,
+        )
+        bookings.append(book_time_slot(customer, slot))
+    return bookings
 
 
 def test_customer_sees_own_booking(api_client, customer, booking):
@@ -76,6 +90,7 @@ def test_owner_sees_only_the_customers_name(api_client, owner, booking):
         "status",
         "created_at",
         "cancelled_at",
+        "cancelled_by",
     }
 
 
@@ -96,16 +111,27 @@ def test_listing_bookings_has_no_n_plus_one_queries(
     with CaptureQueriesContext(connection) as one_booking:
         api_client.get(BOOKINGS_URL)
 
-    for hours in (1, 2, 3):
-        start = time_slot.start_time + timedelta(hours=hours)
-        more = TimeSlot.objects.create(
-            service=time_slot.service,
-            start_time=start,
-            end_time=start + time_slot.service.duration,
-        )
-        book_time_slot(customer, more)
+    book_more(customer, time_slot, count=3)
     with CaptureQueriesContext(connection) as four_bookings:
         response = api_client.get(BOOKINGS_URL)
 
     assert len(response.data) == 4
+    assert len(four_bookings) == len(one_booking)
+
+
+def test_listing_cancelled_bookings_has_no_n_plus_one_queries(
+    api_client, customer, owner, booking, time_slot
+):
+    # cancelled_by is only read for cancelled bookings, so test those too
+    cancel_booking(booking, owner)
+    api_client.force_authenticate(customer)
+    with CaptureQueriesContext(connection) as one_booking:
+        api_client.get(BOOKINGS_URL)
+
+    for more in book_more(customer, time_slot, count=3):
+        cancel_booking(more, customer)
+    with CaptureQueriesContext(connection) as four_bookings:
+        response = api_client.get(BOOKINGS_URL)
+
+    assert [item["cancelled_by"] for item in response.data].count("customer") == 3
     assert len(four_bookings) == len(one_booking)

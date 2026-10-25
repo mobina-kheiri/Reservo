@@ -24,6 +24,7 @@ class BookingSerializer(serializers.ModelSerializer):
     customer_name = serializers.CharField(
         source="customer.get_full_name", read_only=True
     )
+    cancelled_by = serializers.SerializerMethodField()
 
     class Meta:
         model = Booking
@@ -38,6 +39,7 @@ class BookingSerializer(serializers.ModelSerializer):
             "status",
             "created_at",
             "cancelled_at",
+            "cancelled_by",
         ]
         read_only_fields = ["status", "created_at", "cancelled_at"]
 
@@ -53,3 +55,10 @@ class BookingSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         customer = self.context["request"].user
         return book_time_slot(customer, validated_data["time_slot"])
+
+    def get_cancelled_by(self, obj):
+        if obj.cancelled_by_id is None:
+            return None
+        if obj.cancelled_by_id == obj.customer_id:
+            return "customer"
+        return "business"

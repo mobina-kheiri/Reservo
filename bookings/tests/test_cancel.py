@@ -83,8 +83,10 @@ def test_nothing_changes_if_freeing_the_slot_fails(customer, booking, monkeypatc
 # --- the API ---
 
 
-@pytest.mark.parametrize("who", ["customer", "owner"])
-def test_customer_or_owner_can_cancel(api_client, request, booking, who):
+@pytest.mark.parametrize(
+    ("who", "shown_as"), [("customer", "customer"), ("owner", "business")]
+)
+def test_customer_or_owner_can_cancel(api_client, request, booking, who, shown_as):
     user = request.getfixturevalue(who)
     api_client.force_authenticate(user)
 
@@ -92,8 +94,30 @@ def test_customer_or_owner_can_cancel(api_client, request, booking, who):
 
     assert response.status_code == 200
     assert response.data["status"] == "cancelled"
+    assert response.data["cancelled_by"] == shown_as
     booking.refresh_from_db()
     assert booking.cancelled_by == user
+
+
+def test_cancelled_by_is_null_while_the_booking_is_active(
+    api_client, customer, booking
+):
+    api_client.force_authenticate(customer)
+
+    response = api_client.get(f"{BOOKINGS_URL}{booking.id}/")
+
+    assert response.data["cancelled_by"] is None
+
+
+def test_cancelled_by_is_null_when_nobody_is_recorded(api_client, customer, booking):
+    # e.g. data changed outside cancel_booking(): we say "unknown", not guess
+    Booking.objects.filter(pk=booking.pk).update(status=Booking.Status.CANCELLED)
+    api_client.force_authenticate(customer)
+
+    response = api_client.get(f"{BOOKINGS_URL}{booking.id}/")
+
+    assert response.data["status"] == "cancelled"
+    assert response.data["cancelled_by"] is None
 
 
 @pytest.mark.parametrize("who", ["other_customer", "other_owner"])
