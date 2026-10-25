@@ -38,3 +38,20 @@ def cancel_booking(booking, user):
         booking.time_slot.save(update_fields=["is_booked"])
 
     return booking
+
+
+def complete_booking(booking):
+    """Complete a confirmed booking after its time slot has ended."""
+    with transaction.atomic():
+        if booking.status != Booking.Status.CONFIRMED:
+            raise ValidationError("Only confirmed bookings can be completed.")
+
+        if booking.time_slot.end_time > timezone.now():
+            raise ValidationError(
+                "A booking can only be completed after its time slot has ended."
+            )
+
+        booking.status = Booking.Status.COMPLETED
+        booking.save(update_fields=["status"])
+
+    return booking

@@ -56,3 +56,6 @@ class Booking(models.Model):
 
     def __str__(self):
         return f"Booking #{self.pk} - {self.status}"
+
+    def is_owned_by(self, user):
+        return self.time_slot.service.business.is_owned_by(user)

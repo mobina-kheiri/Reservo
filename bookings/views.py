@@ -4,10 +4,11 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from accounts.permissions import IsCustomer
+from accounts.permissions import IsBusinessOwner, IsCustomer
 from bookings.models import Booking
 from bookings.serializers import BookingSerializer
-from bookings.services import cancel_booking
+from bookings.services import cancel_booking, complete_booking
+from businesses.permissions import IsOwner
 
 
 class BookingViewSet(
@@ -21,6 +22,10 @@ class BookingViewSet(
     def get_permissions(self):
         if self.action == "create":
             return [IsCustomer()]
+        if self.action == "complete":
+            # The customer can see the booking, but only its business owner
+            # may complete it (403, not 404: they know it exists)
+            return [IsBusinessOwner(), IsOwner()]
         # Everything else: logged in, and get_queryset() decides what you see
         return [IsAuthenticated()]
 
@@ -38,4 +43,11 @@ class BookingViewSet(
         # get_object() uses get_queryset(): strangers get a 404 here
         booking = self.get_object()
         cancel_booking(booking, request.user)
+        return Response(self.get_serializer(booking).data)
+
+    @action(detail=True, methods=["post"])
+    def complete(self, request, pk=None):
+        # get_object() also runs IsOwner.has_object_permission()
+        booking = self.get_object()
+        complete_booking(booking)
         return Response(self.get_serializer(booking).data)
