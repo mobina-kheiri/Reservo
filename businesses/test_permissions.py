@@ -4,6 +4,7 @@ from decimal import Decimal
 import pytest
 from django.utils import timezone
 
+from bookings.services import book_time_slot, cancel_booking
 from businesses.models import BusinessProfile, Service, TimeSlot
 
 pytestmark = pytest.mark.django_db
@@ -315,3 +316,20 @@ def test_owner_cannot_edit_a_booked_time_slot(api_client, owner, booked_time_slo
     }
     booked_time_slot.refresh_from_db()
     assert booked_time_slot.start_time == original_start
+
+
+def test_owner_cannot_delete_a_time_slot_with_booking_history(
+    api_client, owner, customer, time_slot
+):
+
+    booking = book_time_slot(customer, time_slot)
+    cancel_booking(booking, customer)
+
+    api_client.force_authenticate(user=owner)
+    response = api_client.delete(time_slot_url(time_slot))
+
+    assert response.status_code == 400
+    assert response.data == [
+        "This time slot has booking history and cannot be deleted."
+    ]
+    assert TimeSlot.objects.filter(pk=time_slot.pk).exists()

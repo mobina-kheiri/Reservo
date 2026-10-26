@@ -1,3 +1,4 @@
+from django.db.models import ProtectedError
 from rest_framework import viewsets
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
@@ -53,4 +54,9 @@ class TimeSlotViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
     def perform_destroy(self, instance):
         if instance.is_booked:
             raise ValidationError("A booked time slot cannot be deleted.")
-        instance.delete()
+        try:
+            instance.delete()
+        except ProtectedError as exc:
+            raise ValidationError(
+                "This time slot has booking history and cannot be deleted."
+            ) from exc
