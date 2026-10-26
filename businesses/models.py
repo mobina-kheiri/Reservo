@@ -71,6 +71,11 @@ class Service(models.Model):
 
 
 class TimeSlot(models.Model):
+    class Status(models.TextChoices):
+        AVAILABLE = "available", "Available"
+        BOOKED = "booked", "Booked"
+        CLOSED = "closed", "Closed"
+
     service = models.ForeignKey(
         Service,
         on_delete=models.CASCADE,
@@ -78,7 +83,9 @@ class TimeSlot(models.Model):
     )
     start_time = models.DateTimeField()
     end_time = models.DateTimeField()
-    is_booked = models.BooleanField(default=False)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.AVAILABLE
+    )
 
     class Meta:
         ordering = ["start_time"]

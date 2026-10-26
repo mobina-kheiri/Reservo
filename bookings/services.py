@@ -3,6 +3,7 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from bookings.models import Booking
+from businesses.models import TimeSlot
 
 
 def book_time_slot(customer, time_slot):
@@ -10,8 +11,8 @@ def book_time_slot(customer, time_slot):
     try:
         with transaction.atomic():
             booking = Booking.objects.create(customer=customer, time_slot=time_slot)
-            time_slot.is_booked = True
-            time_slot.save(update_fields=["is_booked"])
+            time_slot.status = TimeSlot.Status.BOOKED
+            time_slot.save(update_fields=["status"])
     except IntegrityError as exc:
         raise ValidationError("This time slot is already booked.") from exc
     return booking
@@ -34,8 +35,8 @@ def cancel_booking(booking, user):
         booking.cancelled_by = user
         booking.save(update_fields=["status", "cancelled_at", "cancelled_by"])
 
-        booking.time_slot.is_booked = False
-        booking.time_slot.save(update_fields=["is_booked"])
+        booking.time_slot.status = TimeSlot.Status.AVAILABLE
+        booking.time_slot.save(update_fields=["status"])
 
     return booking
 

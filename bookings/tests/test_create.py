@@ -21,7 +21,7 @@ def test_customer_can_book_a_free_time_slot(api_client, customer, time_slot):
     booking = Booking.objects.get(pk=response.data["id"])
     assert booking.customer == customer
     time_slot.refresh_from_db()
-    assert time_slot.is_booked
+    assert time_slot.status == TimeSlot.Status.BOOKED
 
 
 @pytest.mark.parametrize(

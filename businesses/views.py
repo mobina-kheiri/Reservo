@@ -52,7 +52,7 @@ class TimeSlotViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
         return queryset
 
     def perform_destroy(self, instance):
-        if instance.is_booked:
+        if instance.status == TimeSlot.Status.BOOKED:
             raise ValidationError("A booked time slot cannot be deleted.")
         try:
             instance.delete()

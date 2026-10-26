@@ -44,7 +44,7 @@ class BookingSerializer(serializers.ModelSerializer):
         read_only_fields = ["status", "created_at", "cancelled_at"]
 
     def validate_time_slot(self, time_slot):
-        if time_slot.is_booked:
+        if time_slot.status == TimeSlot.Status.BOOKED:
             raise serializers.ValidationError("This time slot is already booked.")
         if time_slot.start_time <= timezone.now():
             raise serializers.ValidationError("This time slot has already started.")

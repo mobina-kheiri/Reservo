@@ -3,6 +3,7 @@ from rest_framework.exceptions import ValidationError
 
 from bookings.models import Booking
 from bookings.services import book_time_slot
+from businesses.models import TimeSlot
 
 pytestmark = pytest.mark.django_db
 
@@ -13,7 +14,7 @@ def test_booking_marks_the_time_slot_as_booked(customer, time_slot):
     assert booking.customer == customer
     assert booking.status == Booking.Status.CONFIRMED
     time_slot.refresh_from_db()
-    assert time_slot.is_booked
+    assert time_slot.status == TimeSlot.Status.BOOKED
 
 
 def test_double_booking_gives_a_clean_error(customer, time_slot):

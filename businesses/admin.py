@@ -27,7 +27,7 @@ class ServiceAdmin(admin.ModelAdmin):
 
 @admin.register(TimeSlot)
 class TimeSlotAdmin(admin.ModelAdmin):
-    list_display = ("service", "start_time", "end_time", "is_booked")
-    list_filter = ("is_booked",)
+    list_display = ("service", "start_time", "end_time", "status")
+    list_filter = ("status",)
     search_fields = ("service__name", "service__business__name")
     list_select_related = ("service",)

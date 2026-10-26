@@ -35,7 +35,7 @@ def test_complete_changes_the_status_and_keeps_the_slot_booked(ended_booking):
 
     ended_booking.refresh_from_db()
     assert ended_booking.status == Booking.Status.COMPLETED
-    assert ended_booking.time_slot.is_booked
+    assert ended_booking.time_slot.status == TimeSlot.Status.BOOKED
 
 
 @pytest.mark.parametrize("status", [Booking.Status.CANCELLED, Booking.Status.COMPLETED])

@@ -36,7 +36,7 @@ def test_cancel_updates_the_booking_and_frees_the_slot(customer, booking):
     assert booking.status == Booking.Status.CANCELLED
     assert booking.cancelled_at is not None
     assert booking.cancelled_by == customer
-    assert not booking.time_slot.is_booked
+    assert booking.time_slot.status == TimeSlot.Status.AVAILABLE
 
 
 @pytest.mark.parametrize("status", [Booking.Status.CANCELLED, Booking.Status.COMPLETED])

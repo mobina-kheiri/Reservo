@@ -44,8 +44,8 @@ class ServiceSerializer(serializers.ModelSerializer):
 class TimeSlotSerializer(serializers.ModelSerializer):
     class Meta:
         model = TimeSlot
-        fields = ["id", "service", "start_time", "end_time", "is_booked"]
-        read_only_fields = ["end_time", "is_booked"]
+        fields = ["id", "service", "start_time", "end_time", "status"]
+        read_only_fields = ["end_time", "status"]
 
     def validate_service(self, service):
         if self.instance and service.id != self.instance.service_id:
@@ -63,7 +63,7 @@ class TimeSlotSerializer(serializers.ModelSerializer):
         return start_time
 
     def validate(self, attrs):
-        if self.instance and self.instance.is_booked:
+        if self.instance and self.instance.status == TimeSlot.Status.BOOKED:
             raise serializers.ValidationError("A booked time slot cannot be changed.")
         if "start_time" in attrs:
             start_time = attrs["start_time"]

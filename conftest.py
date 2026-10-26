@@ -86,6 +86,6 @@ def time_slot(service):
 
 @pytest.fixture
 def booked_time_slot(time_slot):
-    time_slot.is_booked = True
+    time_slot.status = TimeSlot.Status.BOOKED
     time_slot.save()
     return time_slot
