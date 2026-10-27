@@ -1,7 +1,9 @@
 from django.db.models import ProtectedError
 from rest_framework import viewsets
+from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
 
 from businesses.mixins import OwnerWritePermissionMixin
 from businesses.models import BusinessProfile, Category, Service, TimeSlot
@@ -11,6 +13,7 @@ from businesses.serializers import (
     ServiceSerializer,
     TimeSlotSerializer,
 )
+from businesses.services import close_time_slot, reopen_time_slot
 
 
 class BusinessProfileViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
@@ -60,3 +63,15 @@ class TimeSlotViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
             raise ValidationError(
                 "This time slot has booking history and cannot be deleted."
             ) from exc
+
+    @action(detail=True, methods=["post"])
+    def close(self, request, pk=None):
+        time_slot = self.get_object()
+        close_time_slot(time_slot)
+        return Response(self.get_serializer(time_slot).data)
+
+    @action(detail=True, methods=["post"])
+    def reopen(self, request, pk=None):
+        time_slot = self.get_object()
+        reopen_time_slot(time_slot)
+        return Response(self.get_serializer(time_slot).data)

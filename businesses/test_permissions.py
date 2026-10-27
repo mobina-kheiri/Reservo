@@ -333,3 +333,79 @@ def test_owner_cannot_delete_a_time_slot_with_booking_history(
         "This time slot has booking history and cannot be deleted."
     ]
     assert TimeSlot.objects.filter(pk=time_slot.pk).exists()
+
+
+@pytest.mark.parametrize(
+    ("action", "start_status"),
+    [("close", TimeSlot.Status.AVAILABLE), ("reopen", TimeSlot.Status.CLOSED)],
+)
+def test_other_owner_cannot_close_or_reopen_my_time_slot(
+    api_client, other_owner, time_slot, action, start_status
+):
+    TimeSlot.objects.filter(pk=time_slot.pk).update(status=start_status)
+    api_client.force_authenticate(other_owner)
+
+    response = api_client.post(f"{time_slot_url(time_slot)}{action}/")
+
+    assert response.status_code == 403
+    time_slot.refresh_from_db()
+    assert time_slot.status == start_status
+
+
+def test_owner_can_close_and_reopen_own_time_slot(api_client, owner, time_slot):
+    api_client.force_authenticate(owner)
+
+    close_response = api_client.post(f"{time_slot_url(time_slot)}close/")
+    reopen_response = api_client.post(f"{time_slot_url(time_slot)}reopen/")
+
+    assert close_response.status_code == 200
+    assert close_response.data["status"] == "closed"
+    assert reopen_response.status_code == 200
+    assert reopen_response.data["status"] == "available"
+
+
+def test_a_booked_time_slot_cannot_be_closed(api_client, owner, booked_time_slot):
+    api_client.force_authenticate(owner)
+
+    response = api_client.post(f"{time_slot_url(booked_time_slot)}close/")
+
+    assert response.status_code == 400
+    assert response.data == ["Only available time slots can be closed."]
+    booked_time_slot.refresh_from_db()
+    assert booked_time_slot.status == TimeSlot.Status.BOOKED
+
+
+def test_only_a_closed_time_slot_can_be_reopened(api_client, owner, time_slot):
+    api_client.force_authenticate(owner)
+
+    response = api_client.post(f"{time_slot_url(time_slot)}reopen/")
+
+    assert response.status_code == 400
+    assert response.data == ["Only closed time slots can be reopened."]
+    time_slot.refresh_from_db()
+    assert time_slot.status == TimeSlot.Status.AVAILABLE
+
+
+@pytest.mark.parametrize(
+    ("who", "expected_status"), [("customer", 403), ("anonymous", 401)]
+)
+def test_only_business_owners_can_close_a_time_slot(
+    api_client, request, time_slot, who, expected_status
+):
+    api_client.force_authenticate(request.getfixturevalue(who))
+
+    response = api_client.post(f"{time_slot_url(time_slot)}close/")
+
+    assert response.status_code == expected_status
+    time_slot.refresh_from_db()
+    assert time_slot.status == TimeSlot.Status.AVAILABLE
+
+
+def test_close_must_be_a_post(api_client, owner, time_slot):
+    api_client.force_authenticate(owner)
+
+    response = api_client.get(f"{time_slot_url(time_slot)}close/")
+
+    assert response.status_code == 405
+    time_slot.refresh_from_db()
+    assert time_slot.status == TimeSlot.Status.AVAILABLE
