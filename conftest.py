@@ -89,3 +89,10 @@ def booked_time_slot(time_slot):
     time_slot.status = TimeSlot.Status.BOOKED
     time_slot.save()
     return time_slot
+
+
+@pytest.fixture
+def closed_time_slot(time_slot):
+    time_slot.status = TimeSlot.Status.CLOSED
+    time_slot.save()
+    return time_slot

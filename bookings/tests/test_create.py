@@ -94,3 +94,18 @@ def test_client_cannot_choose_status_or_customer(
     booking = Booking.objects.get(pk=response.data["id"])
     assert booking.status == Booking.Status.CONFIRMED
     assert booking.customer == customer
+
+
+def test_cannot_book_a_closed_time_slot(api_client, customer, closed_time_slot):
+    api_client.force_authenticate(customer)
+
+    response = api_client.post(
+        BOOKINGS_URL, {"time_slot": closed_time_slot.id}, format="json"
+    )
+
+    assert response.status_code == 400
+    # A closed slot "does not exist" for customers (same as the 404 above)
+    assert response.data == {
+        "time_slot": [f'Invalid pk "{closed_time_slot.id}" - object does not exist.']
+    }
+    assert not Booking.objects.exists()

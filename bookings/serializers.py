@@ -7,8 +7,11 @@ from businesses.models import TimeSlot
 
 
 class BookingSerializer(serializers.ModelSerializer):
+    # Closed slots are invisible for booking too (D4): "object does not exist"
     time_slot = serializers.PrimaryKeyRelatedField(
-        queryset=TimeSlot.objects.select_related("service")
+        queryset=TimeSlot.objects.select_related("service").exclude(
+            status=TimeSlot.Status.CLOSED
+        )
     )
     service_name = serializers.CharField(
         source="time_slot.service.name", read_only=True
@@ -46,6 +49,9 @@ class BookingSerializer(serializers.ModelSerializer):
     def validate_time_slot(self, time_slot):
         if time_slot.status == TimeSlot.Status.BOOKED:
             raise serializers.ValidationError("This time slot is already booked.")
+        if time_slot.status != TimeSlot.Status.AVAILABLE:
+            # Second layer: only "available" can ever be booked
+            raise serializers.ValidationError("This time slot is not available.")
         if time_slot.start_time <= timezone.now():
             raise serializers.ValidationError("This time slot has already started.")
         if not time_slot.service.is_active:

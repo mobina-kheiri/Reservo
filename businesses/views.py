@@ -1,4 +1,4 @@
-from django.db.models import ProtectedError
+from django.db.models import ProtectedError, Q
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
@@ -49,9 +49,26 @@ class TimeSlotViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = super().get_queryset()
+        user = self.request.user
+
+        public_statuses = Q(
+            status__in=[
+                TimeSlot.Status.AVAILABLE,
+                TimeSlot.Status.BOOKED,
+            ]
+        )
+
+        if user.is_authenticated:
+            queryset = queryset.filter(
+                public_statuses | Q(service__business__owner=user)
+            )
+        else:
+            queryset = queryset.filter(public_statuses)
+
         service_id = self.request.query_params.get("service")
         if service_id:
             queryset = queryset.filter(service_id=service_id)
+
         return queryset
 
     def perform_destroy(self, instance):

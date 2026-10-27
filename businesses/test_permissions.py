@@ -336,18 +336,22 @@ def test_owner_cannot_delete_a_time_slot_with_booking_history(
 
 
 @pytest.mark.parametrize(
-    ("action", "start_status"),
-    [("close", TimeSlot.Status.AVAILABLE), ("reopen", TimeSlot.Status.CLOSED)],
+    ("action", "start_status", "expected_status"),
+    [
+        ("close", TimeSlot.Status.AVAILABLE, 403),
+        # D4: another owner cannot even see my closed slot -> 404, not 403
+        ("reopen", TimeSlot.Status.CLOSED, 404),
+    ],
 )
 def test_other_owner_cannot_close_or_reopen_my_time_slot(
-    api_client, other_owner, time_slot, action, start_status
+    api_client, other_owner, time_slot, action, start_status, expected_status
 ):
     TimeSlot.objects.filter(pk=time_slot.pk).update(status=start_status)
     api_client.force_authenticate(other_owner)
 
     response = api_client.post(f"{time_slot_url(time_slot)}{action}/")
 
-    assert response.status_code == 403
+    assert response.status_code == expected_status
     time_slot.refresh_from_db()
     assert time_slot.status == start_status
 
@@ -409,3 +413,45 @@ def test_close_must_be_a_post(api_client, owner, time_slot):
     assert response.status_code == 405
     time_slot.refresh_from_db()
     assert time_slot.status == TimeSlot.Status.AVAILABLE
+
+
+def test_anonymous_can_list_time_slots(api_client, time_slot):
+    response = api_client.get(TIME_SLOTS_URL)
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.data] == [time_slot.id]
+
+
+# --- D4: who sees closed time slots ---
+
+
+@pytest.mark.parametrize("who", ["anonymous", "customer", "other_owner"])
+def test_closed_time_slot_is_hidden_from_others(
+    api_client, request, closed_time_slot, who
+):
+    api_client.force_authenticate(request.getfixturevalue(who))
+
+    list_response = api_client.get(TIME_SLOTS_URL)
+    detail_response = api_client.get(time_slot_url(closed_time_slot))
+
+    assert list_response.status_code == 200
+    assert list_response.data == []
+    assert detail_response.status_code == 404
+
+
+def test_owner_sees_own_closed_time_slot(api_client, owner, closed_time_slot):
+    api_client.force_authenticate(owner)
+
+    list_response = api_client.get(TIME_SLOTS_URL)
+    detail_response = api_client.get(time_slot_url(closed_time_slot))
+
+    assert [item["id"] for item in list_response.data] == [closed_time_slot.id]
+    assert detail_response.status_code == 200
+    assert detail_response.data["status"] == "closed"
+
+
+def test_booked_time_slots_stay_visible_to_everyone(api_client, booked_time_slot):
+    # D4 hides only closed slots; booked ones show "this time is taken"
+    response = api_client.get(TIME_SLOTS_URL)
+
+    assert [item["status"] for item in response.data] == ["booked"]
