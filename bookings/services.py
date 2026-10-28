@@ -10,6 +10,9 @@ def book_time_slot(customer, time_slot):
     """Create a booking and mark its time slot as booked, together."""
     try:
         with transaction.atomic():
+            time_slot = TimeSlot.objects.select_for_update().get(pk=time_slot.pk)
+            if time_slot.status != TimeSlot.Status.AVAILABLE:
+                raise ValidationError("This time slot is not available.")
             booking = Booking.objects.create(customer=customer, time_slot=time_slot)
             time_slot.status = TimeSlot.Status.BOOKED
             time_slot.save(update_fields=["status"])
