@@ -67,4 +67,6 @@ class BookingSerializer(serializers.ModelSerializer):
             return None
         if obj.cancelled_by_id == obj.customer_id:
             return "customer"
-        return "business"
+        if obj.cancelled_by_id == obj.time_slot.service.business.owner_id:
+            return "business"
+        return "platform"  # e.g. staff, via the admin

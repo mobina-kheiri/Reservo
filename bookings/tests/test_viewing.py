@@ -119,19 +119,25 @@ def test_listing_bookings_has_no_n_plus_one_queries(
     assert len(four_bookings) == len(one_booking)
 
 
+@pytest.mark.parametrize(
+    ("canceller", "shown_as"),
+    [("customer", "customer"), ("owner", "business"), ("staff_user", "platform")],
+)
 def test_listing_cancelled_bookings_has_no_n_plus_one_queries(
-    api_client, customer, owner, booking, time_slot
+    api_client, request, customer, booking, time_slot, canceller, shown_as
 ):
-    # cancelled_by is only read for cancelled bookings, so test those too
-    cancel_booking(booking, owner)
+    # Every booking takes the same path through get_cancelled_by(), so each
+    # branch must stay at a constant number of queries as the list grows
+    who = request.getfixturevalue(canceller)
+    cancel_booking(booking, who)
     api_client.force_authenticate(customer)
     with CaptureQueriesContext(connection) as one_booking:
         api_client.get(BOOKINGS_URL)
 
     for more in book_more(customer, time_slot, count=3):
-        cancel_booking(more, customer)
+        cancel_booking(more, who)
     with CaptureQueriesContext(connection) as four_bookings:
         response = api_client.get(BOOKINGS_URL)
 
-    assert [item["cancelled_by"] for item in response.data].count("customer") == 3
+    assert [item["cancelled_by"] for item in response.data] == [shown_as] * 4
     assert len(four_bookings) == len(one_booking)

@@ -169,3 +169,15 @@ def test_slot_can_be_booked_again_after_cancel(
 
     assert response.status_code == 201
     assert Booking.objects.filter(time_slot=time_slot).count() == 2
+
+
+def test_staff_cancellation_is_shown_as_platform(
+    api_client, customer, booking, staff_user
+):
+    cancel_booking(booking, staff_user)
+    api_client.force_authenticate(customer)
+
+    response = api_client.get(f"{BOOKINGS_URL}{booking.id}/")
+
+    # Not "business": the salon did not cancel, the platform did
+    assert response.data["cancelled_by"] == "platform"
