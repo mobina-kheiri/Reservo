@@ -1,9 +1,10 @@
 from django.db import IntegrityError, transaction
+from django.db.models import Avg
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from bookings.models import Booking
-from businesses.models import TimeSlot
+from bookings.models import Booking, Review
+from businesses.models import BusinessProfile, TimeSlot
 
 
 def book_time_slot(customer, time_slot):
@@ -59,3 +60,67 @@ def complete_booking(booking):
         booking.save(update_fields=["status"])
 
     return booking
+
+
+def update_average_rating(business):
+    """Store the average of all the business's reviews.
+
+    The caller must hold the lock on this business row, inside its transaction.
+    """
+    result = Review.objects.filter(
+        booking__time_slot__service__business=business
+    ).aggregate(average=Avg("rating"))
+
+    # Avg gives a float (or None with no reviews); the column keeps 2 decimals
+    business.average_rating = result["average"]
+    business.save(update_fields=["average_rating"])
+
+
+def create_review(customer, booking, rating, comment=""):
+    """Save a review of a completed booking and update the business average."""
+    with transaction.atomic():
+        business = BusinessProfile.objects.select_for_update().get(
+            pk=booking.time_slot.service.business_id
+        )
+
+        if booking.customer_id != customer.id:
+            raise ValidationError("You can only review your own bookings.")
+
+        if booking.status != Booking.Status.COMPLETED:
+            raise ValidationError("Only completed bookings can be reviewed.")
+
+        if Review.objects.filter(booking=booking).exists():
+            raise ValidationError("This booking already has a review.")
+
+        review = Review.objects.create(
+            booking=booking,
+            rating=rating,
+            comment=comment,
+        )
+
+        update_average_rating(business)
+
+    return review
+
+
+def update_review(review, rating=None, comment=None):
+    """Change a review's rating and/or comment and update the business average."""
+    with transaction.atomic():
+        business = BusinessProfile.objects.select_for_update().get(
+            pk=review.booking.time_slot.service.business_id
+        )
+
+        # We may have waited for the lock: start from what the last edit saved
+        review.refresh_from_db(fields=["rating", "comment"])
+
+        if rating is not None:
+            review.rating = rating
+        if comment is not None:
+            review.comment = comment
+
+        # update_fields skips auto_now fields unless they are listed
+        review.save(update_fields=["rating", "comment", "updated_at"])
+
+        update_average_rating(business)
+
+    return review

@@ -1,7 +1,11 @@
+from datetime import timedelta
+
 import pytest
+from django.utils import timezone
 
 from accounts.models import User
-from bookings.services import book_time_slot
+from bookings.services import book_time_slot, complete_booking, create_review
+from businesses.models import TimeSlot
 
 PASSWORD = "x-Strong-pass-123"
 
@@ -20,6 +24,20 @@ def other_customer(db):
 def booking(customer, time_slot):
     # Made the real way, so test data looks like real data
     return book_time_slot(customer, time_slot)
+
+
+@pytest.fixture
+def completed_booking(customer, service):
+    start = timezone.now() - timedelta(days=1)
+    ended_slot = TimeSlot.objects.create(
+        service=service, start_time=start, end_time=start + service.duration
+    )
+    return complete_booking(book_time_slot(customer, ended_slot))
+
+
+@pytest.fixture
+def review(customer, completed_booking):
+    return create_review(customer, completed_booking, 4, "Good")
 
 
 @pytest.fixture
