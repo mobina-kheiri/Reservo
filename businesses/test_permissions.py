@@ -455,3 +455,58 @@ def test_booked_time_slots_stay_visible_to_everyone(api_client, booked_time_slot
     response = api_client.get(TIME_SLOTS_URL)
 
     assert [item["status"] for item in response.data] == ["booked"]
+
+
+# --- Query filters: ?business= and ?service= ---
+
+
+def test_services_can_be_filtered_by_business(api_client, service, other_owner):
+    other_business = BusinessProfile.objects.create(
+        owner=other_owner, category=service.business.category, name="Salon Two"
+    )
+    Service.objects.create(
+        business=other_business,
+        name="Shave",
+        duration=timedelta(minutes=15),
+        price=Decimal("10.00"),
+    )
+
+    response = api_client.get(SERVICES_URL, {"business": service.business_id})
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.data] == [service.id]
+
+
+def test_time_slots_can_be_filtered_by_service(api_client, time_slot):
+    other_service = Service.objects.create(
+        business=time_slot.service.business,
+        name="Colour",
+        duration=timedelta(minutes=60),
+        price=Decimal("50.00"),
+    )
+    TimeSlot.objects.create(
+        service=other_service,
+        start_time=time_slot.start_time,
+        end_time=time_slot.start_time + other_service.duration,
+    )
+
+    response = api_client.get(TIME_SLOTS_URL, {"service": time_slot.service_id})
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.data] == [time_slot.id]
+
+
+@pytest.mark.parametrize(
+    "url, param",
+    [(SERVICES_URL, "business"), (TIME_SLOTS_URL, "service")],
+)
+# "3.5" would silently become id 3 and "1e3" id 1000: refuse them too
+@pytest.mark.parametrize("value", ["abc", "3.5", "1e3"])
+def test_a_filter_value_that_is_not_a_whole_number_is_a_400(
+    api_client, db, url, param, value
+):
+    # A bad value is the client's mistake: 400 naming the parameter, not a 500
+    response = api_client.get(url, {param: value})
+
+    assert response.status_code == 400
+    assert param in response.data

@@ -1,10 +1,12 @@
 from django.db.models import ProtectedError, Q
+from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from businesses.filters import ServiceFilter, TimeSlotFilter
 from businesses.mixins import OwnerWritePermissionMixin
 from businesses.models import BusinessProfile, Category, Service, TimeSlot
 from businesses.serializers import (
@@ -34,20 +36,19 @@ class CategoryViewSet(viewsets.ReadOnlyModelViewSet):
 class ServiceViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
     queryset = Service.objects.select_related("business")
     serializer_class = ServiceSerializer
-
-    def get_queryset(self):
-        queryset = super().get_queryset()
-        business_id = self.request.query_params.get("business")
-        if business_id:
-            queryset = queryset.filter(business_id=business_id)
-        return queryset
+    filter_backends = [DjangoFilterBackend]
+    filterset_class = ServiceFilter
 
 
 class TimeSlotViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
     queryset = TimeSlot.objects.select_related("service__business")
     serializer_class = TimeSlotSerializer
+    filter_backends = [DjangoFilterBackend]
+    filterset_class = TimeSlotFilter
 
     def get_queryset(self):
+        # Who may see what (D4). Filters the client asks for (?service=)
+        # come later, from TimeSlotFilter: they must never decide access.
         queryset = super().get_queryset()
         user = self.request.user
 
@@ -64,10 +65,6 @@ class TimeSlotViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
             )
         else:
             queryset = queryset.filter(public_statuses)
-
-        service_id = self.request.query_params.get("service")
-        if service_id:
-            queryset = queryset.filter(service_id=service_id)
 
         return queryset
 
