@@ -6,6 +6,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
+from bookings.models import Review
 from bookings.services import book_time_slot, complete_booking, create_review
 from businesses.models import BusinessProfile, Service, TimeSlot
 
@@ -18,13 +19,17 @@ def review_url(review):
     return f"{REVIEWS_URL}{review.id}/"
 
 
-def add_review(customer, service, days_ago, rating=5):
-    """Make a review the real way, for a new slot that ended `days_ago` days ago."""
+def add_completed_booking(customer, service, days_ago):
+    """Make a completed booking the real way, for a slot `days_ago` days ago."""
     start = timezone.now() - timedelta(days=days_ago)
     slot = TimeSlot.objects.create(
         service=service, start_time=start, end_time=start + service.duration
     )
-    booking = complete_booking(book_time_slot(customer, slot))
+    return complete_booking(book_time_slot(customer, slot))
+
+
+def add_review(customer, service, days_ago, rating=5):
+    booking = add_completed_booking(customer, service, days_ago)
     return create_review(customer, booking, rating)
 
 
@@ -142,3 +147,162 @@ def test_a_business_filter_that_is_not_a_whole_number_is_a_400(api_client, value
 
     assert response.status_code == 400
     assert "business" in response.data
+
+
+# --- Creating a review ---
+
+
+def post_review(api_client, user, **body):
+    api_client.force_authenticate(user)
+    return api_client.post(REVIEWS_URL, body, format="json")
+
+
+def test_customer_can_review_a_completed_booking(
+    api_client, customer, completed_booking
+):
+    response = post_review(
+        api_client, customer, booking=completed_booking.id, rating=5, comment="Great"
+    )
+
+    assert response.status_code == 201
+    review = Review.objects.get(booking=completed_booking)
+    assert (review.rating, review.comment) == (5, "Great")
+    assert response.data["id"] == review.id
+    assert response.data["reviewer"] == "Sara"
+    assert "booking" not in response.data
+
+
+def test_creating_a_review_updates_the_business_average(
+    api_client, customer, business, completed_booking
+):
+    # Only create_review() does this: proof the API goes through the service
+    post_review(api_client, customer, booking=completed_booking.id, rating=3)
+
+    business.refresh_from_db()
+    assert business.average_rating == Decimal("3.00")
+
+
+def test_a_comment_is_optional(api_client, customer, completed_booking):
+    response = post_review(api_client, customer, booking=completed_booking.id, rating=4)
+
+    assert response.status_code == 201
+    assert response.data["comment"] == ""
+
+
+def test_a_customer_can_review_two_visits_to_the_same_business(
+    api_client, customer, business, service
+):
+    first = add_completed_booking(customer, service, days_ago=3)
+    second = add_completed_booking(customer, service, days_ago=2)
+
+    first_response = post_review(api_client, customer, booking=first.id, rating=2)
+    second_response = post_review(api_client, customer, booking=second.id, rating=5)
+
+    assert (first_response.status_code, second_response.status_code) == (201, 201)
+    business.refresh_from_db()
+    assert business.average_rating == Decimal("3.50")
+
+
+@pytest.mark.parametrize("who, expected", [("anonymous", 401), ("owner", 403)])
+def test_only_customers_can_create_a_review(
+    api_client, request, completed_booking, who, expected
+):
+    response = post_review(
+        api_client,
+        request.getfixturevalue(who),
+        booking=completed_booking.id,
+        rating=5,
+    )
+
+    assert response.status_code == expected
+    assert not Review.objects.exists()
+
+
+def test_another_customers_booking_looks_like_it_does_not_exist(
+    api_client, other_customer, completed_booking
+):
+    response = post_review(
+        api_client, other_customer, booking=completed_booking.id, rating=1
+    )
+
+    assert response.status_code == 400
+    assert response.data == {
+        "booking": [f'Invalid pk "{completed_booking.id}" - object does not exist.']
+    }
+    assert not Review.objects.exists()
+
+
+def test_a_booking_that_does_not_exist_gives_the_same_error(api_client, customer):
+    response = post_review(api_client, customer, booking=999999, rating=1)
+
+    assert response.status_code == 400
+    assert response.data == {
+        "booking": ['Invalid pk "999999" - object does not exist.']
+    }
+
+
+def test_a_booking_that_is_not_completed_cannot_be_reviewed(
+    api_client, customer, booking
+):
+    response = post_review(api_client, customer, booking=booking.id, rating=5)
+
+    assert response.status_code == 400
+    assert response.data == ["Only completed bookings can be reviewed."]
+    assert not Review.objects.exists()
+
+
+def test_a_booking_cannot_be_reviewed_twice(api_client, customer, review):
+    response = post_review(api_client, customer, booking=review.booking_id, rating=1)
+
+    assert response.status_code == 400
+    assert response.data == ["This booking already has a review."]
+    review.refresh_from_db()
+    assert review.rating == 4
+
+
+@pytest.mark.parametrize("rating", [0, 6, "abc", None])
+def test_a_rating_must_be_between_1_and_5(
+    api_client, customer, completed_booking, rating
+):
+    response = post_review(
+        api_client, customer, booking=completed_booking.id, rating=rating
+    )
+
+    assert response.status_code == 400
+    assert "rating" in response.data
+    assert not Review.objects.exists()
+
+
+@pytest.mark.parametrize("missing", ["booking", "rating"])
+def test_booking_and_rating_are_required(
+    api_client, customer, completed_booking, missing
+):
+    body = {"booking": completed_booking.id, "rating": 5}
+    del body[missing]
+
+    response = post_review(api_client, customer, **body)
+
+    assert response.status_code == 400
+    assert missing in response.data
+
+
+@pytest.mark.parametrize("who", ["anonymous", "customer", "owner"])
+def test_the_html_api_page_works_for_everyone(api_client, request, review, who):
+    # This page builds a form with the booking choices for whoever may POST.
+    # The field must never run its query for an anonymous user
+    api_client.force_authenticate(request.getfixturevalue(who))
+
+    response = api_client.get(REVIEWS_URL, HTTP_ACCEPT="text/html")
+
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("who, expected", [("anonymous", 401), ("customer", 405)])
+def test_a_review_cannot_be_deleted(api_client, request, review, who, expected):
+    # R4: nobody deletes reviews through the API
+    api_client.force_authenticate(request.getfixturevalue(who))
+
+    response = api_client.delete(review_url(review))
+
+    assert response.status_code == expected
+    assert Review.objects.filter(pk=review.pk).exists()

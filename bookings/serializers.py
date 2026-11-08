@@ -2,7 +2,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from bookings.models import Booking, Review
-from bookings.services import book_time_slot
+from bookings.services import book_time_slot, create_review
 from businesses.models import TimeSlot
 
 
@@ -72,14 +72,44 @@ class BookingSerializer(serializers.ModelSerializer):
         return "platform"  # e.g. staff, via the admin
 
 
+class OwnBookingField(serializers.PrimaryKeyRelatedField):
+    """A booking id that must belong to the logged-in customer.
+
+    Someone else's booking gets the same "does not exist" error as an id that
+    really does not exist, so nobody can discover which bookings exist.
+    """
+
+    def get_queryset(self):
+        return Booking.objects.filter(customer=self.context["request"].user)
+
+
 class ReviewSerializer(serializers.ModelSerializer):
+    # Sent when creating a review, never shown: booking ids stay private
+    booking = OwnBookingField(write_only=True)
     # Reviews are public: first name only, never the full name or contact (R6)
     reviewer = serializers.SerializerMethodField()
 
     class Meta:
         model = Review
-        fields = ["id", "reviewer", "rating", "comment", "created_at", "updated_at"]
+        fields = [
+            "id",
+            "booking",
+            "reviewer",
+            "rating",
+            "comment",
+            "created_at",
+            "updated_at",
+        ]
 
     def get_reviewer(self, obj):
         # first_name is optional at register. Never fall back to username or email
         return obj.booking.customer.first_name or "Anonymous"
+
+    def create(self, validated_data):
+        # Always through the service: it holds the rules and updates the average
+        return create_review(
+            self.context["request"].user,
+            validated_data["booking"],
+            validated_data["rating"],
+            validated_data.get("comment", ""),
+        )

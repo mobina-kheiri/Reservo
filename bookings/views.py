@@ -56,6 +56,7 @@ class BookingViewSet(
 
 
 class ReviewViewSet(
+    mixins.CreateModelMixin,
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
     viewsets.GenericViewSet,
@@ -63,6 +64,13 @@ class ReviewViewSet(
     # Reviews are public (R6): no get_queryset() scoping, unlike bookings
     queryset = Review.objects.select_related("booking__customer")
     serializer_class = ReviewSerializer
-    permission_classes = [AllowAny]
     filter_backends = [DjangoFilterBackend]
     filterset_class = ReviewFilter
+
+    def get_permissions(self):
+        if self.action in ("list", "retrieve"):
+            return [AllowAny()]
+        if self.action == "create":
+            return [IsCustomer()]
+        # Fail closed: anything added later must at least require a login
+        return [IsAuthenticated()]
