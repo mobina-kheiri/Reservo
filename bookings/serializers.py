@@ -1,7 +1,7 @@
 from django.utils import timezone
 from rest_framework import serializers
 
-from bookings.models import Booking
+from bookings.models import Booking, Review
 from bookings.services import book_time_slot
 from businesses.models import TimeSlot
 
@@ -70,3 +70,16 @@ class BookingSerializer(serializers.ModelSerializer):
         if obj.cancelled_by_id == obj.time_slot.service.business.owner_id:
             return "business"
         return "platform"  # e.g. staff, via the admin
+
+
+class ReviewSerializer(serializers.ModelSerializer):
+    # Reviews are public: first name only, never the full name or contact (R6)
+    reviewer = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Review
+        fields = ["id", "reviewer", "rating", "comment", "created_at", "updated_at"]
+
+    def get_reviewer(self, obj):
+        # first_name is optional at register. Never fall back to username or email
+        return obj.booking.customer.first_name or "Anonymous"

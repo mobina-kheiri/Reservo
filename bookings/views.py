@@ -1,12 +1,14 @@
 from django.db.models import Q
+from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.permissions import IsBusinessOwner, IsCustomer
-from bookings.models import Booking
-from bookings.serializers import BookingSerializer
+from bookings.filters import ReviewFilter
+from bookings.models import Booking, Review
+from bookings.serializers import BookingSerializer, ReviewSerializer
 from bookings.services import cancel_booking, complete_booking
 from businesses.permissions import IsOwner
 
@@ -51,3 +53,16 @@ class BookingViewSet(
         booking = self.get_object()
         complete_booking(booking)
         return Response(self.get_serializer(booking).data)
+
+
+class ReviewViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    viewsets.GenericViewSet,
+):
+    # Reviews are public (R6): no get_queryset() scoping, unlike bookings
+    queryset = Review.objects.select_related("booking__customer")
+    serializer_class = ReviewSerializer
+    permission_classes = [AllowAny]
+    filter_backends = [DjangoFilterBackend]
+    filterset_class = ReviewFilter
