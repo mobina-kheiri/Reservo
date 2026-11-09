@@ -2,7 +2,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from bookings.models import Booking, Review
-from bookings.services import book_time_slot, create_review
+from bookings.services import book_time_slot, create_review, update_review
 from businesses.models import TimeSlot
 
 
@@ -105,6 +105,12 @@ class ReviewSerializer(serializers.ModelSerializer):
         # first_name is optional at register. Never fall back to username or email
         return obj.booking.customer.first_name or "Anonymous"
 
+    def validate_booking(self, booking):
+        # self.instance is None when creating, and the review when editing
+        if self.instance is not None:
+            raise serializers.ValidationError("A review's booking cannot be changed.")
+        return booking
+
     def create(self, validated_data):
         # Always through the service: it holds the rules and updates the average
         return create_review(
@@ -112,4 +118,11 @@ class ReviewSerializer(serializers.ModelSerializer):
             validated_data["booking"],
             validated_data["rating"],
             validated_data.get("comment", ""),
+        )
+
+    def update(self, instance, validated_data):
+        return update_review(
+            instance,
+            rating=validated_data.get("rating"),
+            comment=validated_data.get("comment"),
         )

@@ -306,3 +306,142 @@ def test_a_review_cannot_be_deleted(api_client, request, review, who, expected):
 
     assert response.status_code == expected
     assert Review.objects.filter(pk=review.pk).exists()
+
+
+# --- Editing a review ---
+
+
+def patch_review(api_client, user, review, **body):
+    api_client.force_authenticate(user)
+    return api_client.patch(review_url(review), body, format="json")
+
+
+def test_the_author_can_edit_a_review(api_client, customer, review):
+    response = patch_review(api_client, customer, review, rating=2, comment="Bad")
+
+    assert response.status_code == 200
+    review.refresh_from_db()
+    assert (review.rating, review.comment) == (2, "Bad")
+    assert (response.data["rating"], response.data["comment"]) == (2, "Bad")
+    assert "booking" not in response.data
+
+
+def test_editing_a_review_updates_the_business_average(
+    api_client, customer, business, review
+):
+    # Only update_review() does this: proof the API goes through the service
+    patch_review(api_client, customer, review, rating=2)
+
+    business.refresh_from_db()
+    assert business.average_rating == Decimal("2.00")
+
+
+@pytest.mark.parametrize(
+    "who, expected",
+    [("anonymous", 401), ("other_customer", 403), ("owner", 403)],
+)
+def test_only_the_author_can_edit_a_review(api_client, request, review, who, expected):
+    # "owner" is the owner of the reviewed business: they can never edit (R4)
+    response = patch_review(api_client, request.getfixturevalue(who), review, rating=1)
+
+    assert response.status_code == expected
+    review.refresh_from_db()
+    assert review.rating == 4
+
+
+def test_put_is_not_allowed(api_client, customer, review):
+    api_client.force_authenticate(customer)
+
+    response = api_client.put(
+        review_url(review), {"rating": 1, "comment": "x"}, format="json"
+    )
+
+    assert response.status_code == 405
+    review.refresh_from_db()
+    assert review.rating == 4
+
+
+def test_the_booking_of_a_review_cannot_be_changed(
+    api_client, customer, service, review
+):
+    # The customer's own booking, so this is the rule and not the field's check
+    other_booking = add_completed_booking(customer, service, days_ago=5)
+
+    response = patch_review(
+        api_client, customer, review, booking=other_booking.id, rating=1
+    )
+
+    assert response.status_code == 400
+    assert response.data == {"booking": ["A review's booking cannot be changed."]}
+    original_booking_id = review.booking_id
+    review.refresh_from_db()
+    assert (review.booking_id, review.rating) == (original_booking_id, 4)
+
+
+def test_an_edit_with_an_unknown_booking_is_also_a_400(api_client, customer, review):
+    response = patch_review(api_client, customer, review, booking=999999)
+
+    assert response.status_code == 400
+    assert "booking" in response.data
+
+
+def test_an_empty_comment_clears_the_comment(api_client, customer, review):
+    response = patch_review(api_client, customer, review, comment="")
+
+    assert response.status_code == 200
+    review.refresh_from_db()
+    assert (review.comment, review.rating) == ("", 4)
+
+
+def test_a_null_comment_is_a_400(api_client, customer, review):
+    response = patch_review(api_client, customer, review, comment=None)
+
+    assert response.status_code == 400
+    assert "comment" in response.data
+    review.refresh_from_db()
+    assert review.comment == "Good"
+
+
+def test_a_comment_that_is_not_sent_stays_the_same(api_client, customer, review):
+    response = patch_review(api_client, customer, review, rating=1)
+
+    assert response.status_code == 200
+    review.refresh_from_db()
+    assert (review.comment, review.rating) == ("Good", 1)
+
+
+def test_a_rating_that_is_not_sent_stays_the_same(api_client, customer, review):
+    response = patch_review(api_client, customer, review, comment="New")
+
+    assert response.status_code == 200
+    review.refresh_from_db()
+    assert (review.comment, review.rating) == ("New", 4)
+
+
+@pytest.mark.parametrize("rating", [0, 6, "abc", None])
+def test_an_edit_needs_a_rating_between_1_and_5(
+    api_client, customer, business, review, rating
+):
+    response = patch_review(api_client, customer, review, rating=rating)
+
+    assert response.status_code == 400
+    assert "rating" in response.data
+    review.refresh_from_db()
+    business.refresh_from_db()
+    assert (review.rating, business.average_rating) == (4, Decimal("4.00"))
+
+
+@pytest.mark.parametrize("who", ["anonymous", "customer", "other_customer"])
+def test_the_html_detail_page_works_for_everyone(api_client, request, review, who):
+    api_client.force_authenticate(request.getfixturevalue(who))
+
+    response = api_client.get(review_url(review), HTTP_ACCEPT="text/html")
+
+    assert response.status_code == 200
+
+
+def test_editing_checks_the_login_before_looking_for_the_review(api_client):
+    # 401, not 404: IsAuthenticated runs before the review is even loaded
+    response = api_client.patch(f"{REVIEWS_URL}999999/", {"rating": 1}, format="json")
+
+    assert response.status_code == 401

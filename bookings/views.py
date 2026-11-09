@@ -57,6 +57,7 @@ class BookingViewSet(
 
 class ReviewViewSet(
     mixins.CreateModelMixin,
+    mixins.UpdateModelMixin,
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
     viewsets.GenericViewSet,
@@ -66,11 +67,16 @@ class ReviewViewSet(
     serializer_class = ReviewSerializer
     filter_backends = [DjangoFilterBackend]
     filterset_class = ReviewFilter
+    # No "put": an edit changes only the fields it sends
+    http_method_names = ["get", "post", "patch", "head", "options"]
 
     def get_permissions(self):
         if self.action in ("list", "retrieve"):
             return [AllowAny()]
         if self.action == "create":
             return [IsCustomer()]
+        if self.action == "partial_update":
+            # 403, not 404: reviews are public, so everyone knows it exists
+            return [IsAuthenticated(), IsOwner()]
         # Fail closed: anything added later must at least require a login
         return [IsAuthenticated()]
