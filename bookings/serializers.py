@@ -7,11 +7,12 @@ from businesses.models import TimeSlot
 
 
 class BookingSerializer(serializers.ModelSerializer):
-    # Closed slots are invisible for booking too (D4): "object does not exist"
+    # Closed slots and slots of inactive services are invisible for booking too
+    # (D4): "object does not exist"
     time_slot = serializers.PrimaryKeyRelatedField(
-        queryset=TimeSlot.objects.select_related("service").exclude(
-            status=TimeSlot.Status.CLOSED
-        )
+        queryset=TimeSlot.objects.select_related("service")
+        .exclude(status=TimeSlot.Status.CLOSED)
+        .filter(service__is_active=True)
     )
     service_name = serializers.CharField(
         source="time_slot.service.name", read_only=True

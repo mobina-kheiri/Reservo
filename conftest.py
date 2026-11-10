@@ -96,3 +96,10 @@ def closed_time_slot(time_slot):
     time_slot.status = TimeSlot.Status.CLOSED
     time_slot.save()
     return time_slot
+
+
+@pytest.fixture
+def inactive_service(service):
+    service.is_active = False
+    service.save()
+    return service

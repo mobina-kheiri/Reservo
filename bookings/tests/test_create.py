@@ -66,16 +66,18 @@ def test_cannot_book_a_time_slot_that_has_started(api_client, customer, service)
 
 
 def test_cannot_book_a_time_slot_of_an_inactive_service(
-    api_client, customer, service, time_slot
+    api_client, customer, inactive_service, time_slot
 ):
-    service.is_active = False
-    service.save()
+    # Hidden like a closed slot (D4), so booking it says "does not exist".
+    # validate_time_slot() still checks is_active as a second layer
     api_client.force_authenticate(customer)
 
     response = api_client.post(BOOKINGS_URL, {"time_slot": time_slot.id}, format="json")
 
     assert response.status_code == 400
-    assert response.data == {"time_slot": ["This service is not available."]}
+    assert response.data == {
+        "time_slot": [f'Invalid pk "{time_slot.id}" - object does not exist.']
+    }
     assert not Booking.objects.exists()
 
 

@@ -39,6 +39,15 @@ class ServiceViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend]
     filterset_class = ServiceFilter
 
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        user = self.request.user
+
+        if user.is_authenticated:
+            return queryset.filter(Q(is_active=True) | Q(business__owner=user))
+
+        return queryset.filter(is_active=True)
+
 
 class TimeSlotViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
     queryset = TimeSlot.objects.select_related("service__business")
@@ -52,19 +61,22 @@ class TimeSlotViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
         queryset = super().get_queryset()
         user = self.request.user
 
-        public_statuses = Q(
+        # The public sees a slot only if it is open or taken AND its service
+        # is active. Inside one Q(...), the conditions are joined with AND
+        publicly_visible = Q(
             status__in=[
                 TimeSlot.Status.AVAILABLE,
                 TimeSlot.Status.BOOKED,
-            ]
+            ],
+            service__is_active=True,
         )
 
         if user.is_authenticated:
             queryset = queryset.filter(
-                public_statuses | Q(service__business__owner=user)
+                publicly_visible | Q(service__business__owner=user)
             )
         else:
-            queryset = queryset.filter(public_statuses)
+            queryset = queryset.filter(publicly_visible)
 
         return queryset
 

@@ -510,3 +510,79 @@ def test_a_filter_value_that_is_not_a_whole_number_is_a_400(
 
     assert response.status_code == 400
     assert param in response.data
+
+
+# --- Inactive services: hidden like closed slots (D4) ---
+
+
+def service_url(service):
+    return f"{SERVICES_URL}{service.id}/"
+
+
+@pytest.mark.parametrize("who", ["anonymous", "customer", "other_owner"])
+def test_inactive_service_is_hidden_from_others(
+    api_client, request, inactive_service, who
+):
+    api_client.force_authenticate(request.getfixturevalue(who))
+
+    list_response = api_client.get(SERVICES_URL)
+    detail_response = api_client.get(service_url(inactive_service))
+
+    assert list_response.status_code == 200
+    assert list_response.data == []
+    assert detail_response.status_code == 404
+
+
+def test_owner_sees_own_inactive_service(api_client, owner, inactive_service):
+    api_client.force_authenticate(owner)
+
+    list_response = api_client.get(SERVICES_URL)
+    detail_response = api_client.get(service_url(inactive_service))
+
+    assert [item["id"] for item in list_response.data] == [inactive_service.id]
+    assert detail_response.status_code == 200
+    assert detail_response.data["is_active"] is False
+
+
+def test_owner_can_switch_own_service_back_on(api_client, owner, inactive_service):
+    api_client.force_authenticate(owner)
+
+    response = api_client.patch(
+        service_url(inactive_service), {"is_active": True}, format="json"
+    )
+
+    assert response.status_code == 200
+    inactive_service.refresh_from_db()
+    assert inactive_service.is_active is True
+
+
+def test_active_services_stay_visible_to_everyone(api_client, service):
+    response = api_client.get(SERVICES_URL)
+
+    assert [item["id"] for item in response.data] == [service.id]
+
+
+@pytest.mark.parametrize("who", ["anonymous", "customer", "other_owner"])
+def test_time_slots_of_an_inactive_service_are_hidden_from_others(
+    api_client, request, inactive_service, time_slot, who
+):
+    api_client.force_authenticate(request.getfixturevalue(who))
+
+    list_response = api_client.get(TIME_SLOTS_URL)
+    detail_response = api_client.get(time_slot_url(time_slot))
+
+    assert list_response.status_code == 200
+    assert list_response.data == []
+    assert detail_response.status_code == 404
+
+
+def test_owner_sees_time_slots_of_own_inactive_service(
+    api_client, owner, inactive_service, time_slot
+):
+    api_client.force_authenticate(owner)
+
+    list_response = api_client.get(TIME_SLOTS_URL)
+    detail_response = api_client.get(time_slot_url(time_slot))
+
+    assert [item["id"] for item in list_response.data] == [time_slot.id]
+    assert detail_response.status_code == 200
