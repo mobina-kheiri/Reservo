@@ -5,7 +5,7 @@ import pytest
 from django.utils import timezone
 
 from bookings.services import book_time_slot, cancel_booking
-from businesses.models import BusinessProfile, Service, TimeSlot
+from businesses.models import BusinessProfile, Category, Service, TimeSlot
 
 pytestmark = pytest.mark.django_db
 
@@ -586,3 +586,103 @@ def test_owner_sees_time_slots_of_own_inactive_service(
 
     assert [item["id"] for item in list_response.data] == [time_slot.id]
     assert detail_response.status_code == 200
+
+
+# --- Business search and filters: ?search= ?category= ?city= ---
+
+
+@pytest.fixture
+def gym(db):
+    return Category.objects.create(name="Gym", slug="gym")
+
+
+def add_business(owner, category, name, city="Tehran", description=""):
+    return BusinessProfile.objects.create(
+        owner=owner, category=category, name=name, city=city, description=description
+    )
+
+
+def listed_names(response):
+    assert response.status_code == 200
+    return [item["name"] for item in response.data]
+
+
+def test_search_finds_a_word_in_the_name(api_client, owner, category):
+    add_business(owner, category, "Best Hair Salon")
+    add_business(owner, category, "Nail Studio")
+
+    response = api_client.get(BUSINESSES_URL, {"search": "HAIR"})
+
+    assert listed_names(response) == ["Best Hair Salon"]
+
+
+def test_search_finds_a_word_in_the_description(api_client, owner, category):
+    add_business(owner, category, "Nail Studio", description="We also cut hair")
+    add_business(owner, category, "Iron Gym")
+
+    response = api_client.get(BUSINESSES_URL, {"search": "hair"})
+
+    assert listed_names(response) == ["Nail Studio"]
+
+
+def test_every_search_word_must_match(api_client, owner, category):
+    add_business(owner, category, "Best Hair Salon")
+    add_business(owner, category, "Hair Corner")
+
+    response = api_client.get(BUSINESSES_URL, {"search": "best hair"})
+
+    assert listed_names(response) == ["Best Hair Salon"]
+
+
+def test_search_looks_only_at_name_and_description(api_client, owner, category):
+    # City has its own filter (?city=); search must not mix it in
+    add_business(owner, category, "Best Hair Salon", city="Tehran")
+
+    response = api_client.get(BUSINESSES_URL, {"search": "tehran"})
+
+    assert listed_names(response) == []
+
+
+def test_businesses_can_be_filtered_by_category_slug(api_client, owner, category, gym):
+    add_business(owner, category, "Best Hair Salon")
+    add_business(owner, gym, "Iron Gym")
+
+    response = api_client.get(BUSINESSES_URL, {"category": "gym"})
+
+    assert listed_names(response) == ["Iron Gym"]
+
+
+def test_an_unknown_category_gives_an_empty_list(api_client, business):
+    response = api_client.get(BUSINESSES_URL, {"category": "no-such-category"})
+
+    assert listed_names(response) == []
+
+
+def test_city_ignores_upper_and_lower_case(api_client, owner, category):
+    add_business(owner, category, "Best Hair Salon", city="Tehran")
+    add_business(owner, category, "Shiraz Salon", city="Shiraz")
+
+    response = api_client.get(BUSINESSES_URL, {"city": "TEHRAN"})
+
+    assert listed_names(response) == ["Best Hair Salon"]
+
+
+def test_city_must_be_the_whole_name(api_client, owner, category):
+    add_business(owner, category, "Best Hair Salon", city="Tehran")
+
+    response = api_client.get(BUSINESSES_URL, {"city": "teh"})
+
+    assert listed_names(response) == []
+
+
+def test_search_and_filters_work_together(api_client, owner, category, gym):
+    add_business(owner, category, "Hair One", city="Tehran")
+    add_business(owner, category, "Hair Two", city="Shiraz")
+    add_business(owner, gym, "Hair Gym", city="Tehran")
+    add_business(owner, category, "Nail One", city="Tehran")
+
+    response = api_client.get(
+        BUSINESSES_URL, {"search": "hair", "category": "salon", "city": "tehran"}
+    )
+
+    assert listed_names(response) == ["Hair One"]

@@ -1,7 +1,7 @@
 import django_filters
 from django import forms
 
-from businesses.models import Service, TimeSlot
+from businesses.models import BusinessProfile, Service, TimeSlot
 
 
 class IntegerFilter(django_filters.NumberFilter):
@@ -13,6 +13,22 @@ class IntegerFilter(django_filters.NumberFilter):
     """
 
     field_class = forms.IntegerField
+
+
+class BusinessProfileFilter(django_filters.FilterSet):
+    """Query parameters for the business list: ?category=<slug>&city=<name>.
+
+    Text search (?search=) is not here: SearchFilter in the viewset does it.
+    """
+
+    # The API shows categories by slug, so the filter takes the slug too
+    category = django_filters.CharFilter(field_name="category__slug")
+    # City is free text: match the whole name, ignoring upper and lower case
+    city = django_filters.CharFilter(field_name="city", lookup_expr="iexact")
+
+    class Meta:
+        model = BusinessProfile
+        fields = ["category", "city"]
 
 
 class ServiceFilter(django_filters.FilterSet):

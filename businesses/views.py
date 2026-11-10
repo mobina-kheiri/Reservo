@@ -3,10 +3,11 @@ from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from rest_framework.filters import SearchFilter
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from businesses.filters import ServiceFilter, TimeSlotFilter
+from businesses.filters import BusinessProfileFilter, ServiceFilter, TimeSlotFilter
 from businesses.mixins import OwnerWritePermissionMixin
 from businesses.models import BusinessProfile, Category, Service, TimeSlot
 from businesses.serializers import (
@@ -21,6 +22,11 @@ from businesses.services import close_time_slot, reopen_time_slot
 class BusinessProfileViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
     queryset = BusinessProfile.objects.select_related("category")
     serializer_class = BusinessProfileSerializer
+    # Two backends, each with its own job: exact filters, then text search
+    filter_backends = [DjangoFilterBackend, SearchFilter]
+    filterset_class = BusinessProfileFilter
+    # ?search=: every word must appear in the name or the description
+    search_fields = ["name", "description"]
 
     def perform_create(self, serializer):
         serializer.save(owner=self.request.user)
