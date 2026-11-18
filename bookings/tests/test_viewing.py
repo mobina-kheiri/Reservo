@@ -18,7 +18,7 @@ def booking_url(booking):
 
 
 def listed_ids(response):
-    return [item["id"] for item in response.data]
+    return [item["id"] for item in response.data["results"]]
 
 
 def book_more(customer, time_slot, count):
@@ -63,7 +63,7 @@ def test_strangers_cannot_see_a_booking(api_client, request, booking, who):
     detail_response = api_client.get(booking_url(booking))
 
     assert list_response.status_code == 200
-    assert list_response.data == []
+    assert list_response.data["results"] == []
     assert detail_response.status_code == 404
 
 
@@ -115,7 +115,7 @@ def test_listing_bookings_has_no_n_plus_one_queries(
     with CaptureQueriesContext(connection) as four_bookings:
         response = api_client.get(BOOKINGS_URL)
 
-    assert len(response.data) == 4
+    assert len(response.data["results"]) == 4
     assert len(four_bookings) == len(one_booking)
 
 
@@ -139,5 +139,5 @@ def test_listing_cancelled_bookings_has_no_n_plus_one_queries(
     with CaptureQueriesContext(connection) as four_bookings:
         response = api_client.get(BOOKINGS_URL)
 
-    assert [item["cancelled_by"] for item in response.data] == [shown_as] * 4
+    assert [item["cancelled_by"] for item in response.data["results"]] == [shown_as] * 4
     assert len(four_bookings) == len(one_booking)

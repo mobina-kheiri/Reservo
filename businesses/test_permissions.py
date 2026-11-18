@@ -419,7 +419,7 @@ def test_anonymous_can_list_time_slots(api_client, time_slot):
     response = api_client.get(TIME_SLOTS_URL)
 
     assert response.status_code == 200
-    assert [item["id"] for item in response.data] == [time_slot.id]
+    assert [item["id"] for item in response.data["results"]] == [time_slot.id]
 
 
 # --- D4: who sees closed time slots ---
@@ -435,7 +435,7 @@ def test_closed_time_slot_is_hidden_from_others(
     detail_response = api_client.get(time_slot_url(closed_time_slot))
 
     assert list_response.status_code == 200
-    assert list_response.data == []
+    assert list_response.data["results"] == []
     assert detail_response.status_code == 404
 
 
@@ -445,7 +445,9 @@ def test_owner_sees_own_closed_time_slot(api_client, owner, closed_time_slot):
     list_response = api_client.get(TIME_SLOTS_URL)
     detail_response = api_client.get(time_slot_url(closed_time_slot))
 
-    assert [item["id"] for item in list_response.data] == [closed_time_slot.id]
+    assert [item["id"] for item in list_response.data["results"]] == [
+        closed_time_slot.id
+    ]
     assert detail_response.status_code == 200
     assert detail_response.data["status"] == "closed"
 
@@ -454,7 +456,7 @@ def test_booked_time_slots_stay_visible_to_everyone(api_client, booked_time_slot
     # D4 hides only closed slots; booked ones show "this time is taken"
     response = api_client.get(TIME_SLOTS_URL)
 
-    assert [item["status"] for item in response.data] == ["booked"]
+    assert [item["status"] for item in response.data["results"]] == ["booked"]
 
 
 # --- Query filters: ?business= and ?service= ---
@@ -474,7 +476,7 @@ def test_services_can_be_filtered_by_business(api_client, service, other_owner):
     response = api_client.get(SERVICES_URL, {"business": service.business_id})
 
     assert response.status_code == 200
-    assert [item["id"] for item in response.data] == [service.id]
+    assert [item["id"] for item in response.data["results"]] == [service.id]
 
 
 def test_time_slots_can_be_filtered_by_service(api_client, time_slot):
@@ -493,7 +495,7 @@ def test_time_slots_can_be_filtered_by_service(api_client, time_slot):
     response = api_client.get(TIME_SLOTS_URL, {"service": time_slot.service_id})
 
     assert response.status_code == 200
-    assert [item["id"] for item in response.data] == [time_slot.id]
+    assert [item["id"] for item in response.data["results"]] == [time_slot.id]
 
 
 @pytest.mark.parametrize(
@@ -529,7 +531,7 @@ def test_inactive_service_is_hidden_from_others(
     detail_response = api_client.get(service_url(inactive_service))
 
     assert list_response.status_code == 200
-    assert list_response.data == []
+    assert list_response.data["results"] == []
     assert detail_response.status_code == 404
 
 
@@ -539,7 +541,9 @@ def test_owner_sees_own_inactive_service(api_client, owner, inactive_service):
     list_response = api_client.get(SERVICES_URL)
     detail_response = api_client.get(service_url(inactive_service))
 
-    assert [item["id"] for item in list_response.data] == [inactive_service.id]
+    assert [item["id"] for item in list_response.data["results"]] == [
+        inactive_service.id
+    ]
     assert detail_response.status_code == 200
     assert detail_response.data["is_active"] is False
 
@@ -559,7 +563,7 @@ def test_owner_can_switch_own_service_back_on(api_client, owner, inactive_servic
 def test_active_services_stay_visible_to_everyone(api_client, service):
     response = api_client.get(SERVICES_URL)
 
-    assert [item["id"] for item in response.data] == [service.id]
+    assert [item["id"] for item in response.data["results"]] == [service.id]
 
 
 @pytest.mark.parametrize("who", ["anonymous", "customer", "other_owner"])
@@ -572,7 +576,7 @@ def test_time_slots_of_an_inactive_service_are_hidden_from_others(
     detail_response = api_client.get(time_slot_url(time_slot))
 
     assert list_response.status_code == 200
-    assert list_response.data == []
+    assert list_response.data["results"] == []
     assert detail_response.status_code == 404
 
 
@@ -584,7 +588,7 @@ def test_owner_sees_time_slots_of_own_inactive_service(
     list_response = api_client.get(TIME_SLOTS_URL)
     detail_response = api_client.get(time_slot_url(time_slot))
 
-    assert [item["id"] for item in list_response.data] == [time_slot.id]
+    assert [item["id"] for item in list_response.data["results"]] == [time_slot.id]
     assert detail_response.status_code == 200
 
 
@@ -604,7 +608,7 @@ def add_business(owner, category, name, city="Tehran", description=""):
 
 def listed_names(response):
     assert response.status_code == 200
-    return [item["name"] for item in response.data]
+    return [item["name"] for item in response.data["results"]]
 
 
 def test_search_finds_a_word_in_the_name(api_client, owner, category):

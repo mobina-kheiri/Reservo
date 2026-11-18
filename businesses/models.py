@@ -9,7 +9,7 @@ class Category(models.Model):
     is_active = models.BooleanField(default=True)
 
     class Meta:
-        ordering = ["name"]
+        ordering = ["name", "id"]
         verbose_name_plural = "categories"
 
     def __str__(self):
@@ -39,7 +39,7 @@ class BusinessProfile(models.Model):
     )
 
     class Meta:
-        ordering = ["name"]
+        ordering = ["name", "id"]
 
     def __str__(self):
         return self.name
@@ -61,7 +61,7 @@ class Service(models.Model):
     is_active = models.BooleanField(default=True)
 
     class Meta:
-        ordering = ["name"]
+        ordering = ["name", "id"]
 
     def __str__(self):
         return self.name
@@ -88,7 +88,7 @@ class TimeSlot(models.Model):
     )
 
     class Meta:
-        ordering = ["start_time"]
+        ordering = ["start_time", "id"]
 
     def __str__(self):
         return f"{self.service.name} - {self.start_time}"

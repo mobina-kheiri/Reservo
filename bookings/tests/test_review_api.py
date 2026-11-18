@@ -37,7 +37,7 @@ def test_anyone_can_list_reviews(api_client, review):
     response = api_client.get(REVIEWS_URL)
 
     assert response.status_code == 200
-    assert [item["id"] for item in response.data] == [review.id]
+    assert [item["id"] for item in response.data["results"]] == [review.id]
 
 
 def test_anyone_can_read_one_review(api_client, review):
@@ -85,7 +85,7 @@ def test_reviews_are_listed_newest_first(api_client, customer, service):
 
     response = api_client.get(REVIEWS_URL)
 
-    assert [item["id"] for item in response.data] == [second.id, first.id]
+    assert [item["id"] for item in response.data["results"]] == [second.id, first.id]
 
 
 def test_listing_reviews_has_no_n_plus_one_queries(api_client, customer, service):
@@ -98,7 +98,7 @@ def test_listing_reviews_has_no_n_plus_one_queries(api_client, customer, service
     with CaptureQueriesContext(connection) as four_reviews:
         response = api_client.get(REVIEWS_URL)
 
-    assert len(response.data) == 4
+    assert len(response.data["results"]) == 4
     assert len(four_reviews) == len(one_review)
 
 
@@ -131,14 +131,14 @@ def test_reviews_can_be_filtered_by_business(
     response = api_client.get(REVIEWS_URL, {"business": service.business_id})
 
     assert response.status_code == 200
-    assert [item["id"] for item in response.data] == [newer.id, older.id]
+    assert [item["id"] for item in response.data["results"]] == [newer.id, older.id]
 
 
 def test_filtering_by_an_unknown_business_gives_an_empty_list(api_client, review):
     response = api_client.get(REVIEWS_URL, {"business": 999999})
 
     assert response.status_code == 200
-    assert response.data == []
+    assert response.data["results"] == []
 
 
 @pytest.mark.parametrize("value", ["abc", "3.5", "1e3"])
