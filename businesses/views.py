@@ -99,11 +99,11 @@ class TimeSlotViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def close(self, request, pk=None):
         time_slot = self.get_object()
-        close_time_slot(time_slot)
+        time_slot = close_time_slot(time_slot)
         return Response(self.get_serializer(time_slot).data)
 
     @action(detail=True, methods=["post"])
     def reopen(self, request, pk=None):
         time_slot = self.get_object()
-        reopen_time_slot(time_slot)
+        time_slot = reopen_time_slot(time_slot)
         return Response(self.get_serializer(time_slot).data)
