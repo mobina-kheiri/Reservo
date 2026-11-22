@@ -25,8 +25,10 @@ def book_time_slot(customer, time_slot):
 def cancel_booking(booking, user):
     """Cancel a confirmed booking and free its time slot, together."""
     with transaction.atomic():
-        # Checks run inside the transaction: in Phase 2 a row lock
-        # (select_for_update) goes first, so they never see a stale status.
+        # Shared lock order: slot first, then booking. Check freshly read data.
+        time_slot = TimeSlot.objects.select_for_update().get(pk=booking.time_slot_id)
+        booking = Booking.objects.select_for_update().get(pk=booking.pk)
+        booking.time_slot = time_slot
         if booking.status != Booking.Status.CONFIRMED:
             raise ValidationError("Only confirmed bookings can be cancelled.")
         if booking.time_slot.start_time <= timezone.now():

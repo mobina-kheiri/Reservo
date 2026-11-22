@@ -68,13 +68,14 @@ def test_nothing_changes_if_freeing_the_slot_fails(customer, booking, monkeypatc
     def broken_save(*args, **kwargs):
         raise RuntimeError("database went away")
 
-    monkeypatch.setattr(booking.time_slot, "save", broken_save)
+    # The service reloads the slot, so patch the model, not an old instance.
+    monkeypatch.setattr(TimeSlot, "save", broken_save)
 
     with pytest.raises(RuntimeError):
         cancel_booking(booking, customer)
 
-    # The Python object was changed before the failure; the database was not
-    assert booking.status == Booking.Status.CANCELLED
+    # The caller's old instance is no longer changed by the service.
+    assert booking.status == Booking.Status.CONFIRMED
     booking.refresh_from_db()
     assert booking.status == Booking.Status.CONFIRMED
     assert booking.cancelled_at is None
@@ -181,3 +182,18 @@ def test_staff_cancellation_is_shown_as_platform(
 
     # Not "business": the salon did not cancel, the platform did
     assert response.data["cancelled_by"] == "platform"
+
+
+def test_stale_cancellation_cannot_free_a_rebooked_slot(customer, booking):
+    stale = Booking.objects.get(pk=booking.pk)
+    cancel_booking(booking, customer)
+    new_booking = book_time_slot(customer, booking.time_slot)
+
+    with pytest.raises(ValidationError, match="Only confirmed bookings"):
+        cancel_booking(stale, customer)
+
+    new_booking.refresh_from_db()
+    assert new_booking.status == Booking.Status.CONFIRMED
+    assert (
+        TimeSlot.objects.get(pk=booking.time_slot_id).status == TimeSlot.Status.BOOKED
+    )

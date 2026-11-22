@@ -44,7 +44,7 @@ class BookingViewSet(
     def cancel(self, request, pk=None):
         # get_object() uses get_queryset(): strangers get a 404 here
         booking = self.get_object()
-        cancel_booking(booking, request.user)
+        booking = cancel_booking(booking, request.user)
         return Response(self.get_serializer(booking).data)
 
     @action(detail=True, methods=["post"])

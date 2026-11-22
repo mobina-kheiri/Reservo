@@ -66,3 +66,51 @@ def test_operation_waits_then_checks_current_status(time_slot, operation, initia
         future.result(timeout=6)
     time_slot.refresh_from_db()
     assert time_slot.status == "booked"
+
+
+@pytest.mark.parametrize("held_row", ["slot", "booking"])
+def test_cancellation_waits_for_both_rows(customer, time_slot, held_row):
+    from bookings.models import Booking
+    from bookings.services import book_time_slot, cancel_booking
+
+    booking = book_time_slot(customer, time_slot)
+    ready = Event()
+    worker_pid = []
+
+    def worker():
+        try:
+            stale = Booking.objects.get(pk=booking.pk)
+            with connection.cursor() as cursor:
+                cursor.execute("SET lock_timeout = '5s'")
+                cursor.execute("SELECT pg_backend_pid()")
+                worker_pid.append(cursor.fetchone()[0])
+            ready.set()
+            with pytest.raises(ValidationError, match="Only confirmed bookings"):
+                cancel_booking(stale, customer)
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with transaction.atomic():
+            if held_row == "slot":
+                TimeSlot.objects.select_for_update().get(pk=time_slot.pk)
+            else:
+                Booking.objects.select_for_update().get(pk=booking.pk)
+            future = pool.submit(worker)
+            assert ready.wait(5)
+            deadline = monotonic() + 3
+            while True:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT cardinality(pg_blocking_pids(%s))", [worker_pid[0]]
+                    )
+                    blocked = cursor.fetchone()[0] > 0
+                if blocked or future.done() or monotonic() >= deadline:
+                    break
+                sleep(0.01)
+            assert blocked
+            Booking.objects.filter(pk=booking.pk).update(status="cancelled")
+        future.result(timeout=6)
+    # The rejected duplicate cancellation must not free the slot again.
+    time_slot.refresh_from_db()
+    assert time_slot.status == "booked"
