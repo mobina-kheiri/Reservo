@@ -78,13 +78,13 @@ def test_booking_transition_waits_for_both_rows(
     from bookings.models import Booking
     from bookings.services import book_time_slot, cancel_booking, complete_booking
 
+    booking = book_time_slot(customer, time_slot)
     if operation == "complete":
         start = timezone.now() - timedelta(days=1)
         time_slot.start_time = start
         time_slot.end_time = start + time_slot.service.duration
         time_slot.save(update_fields=["start_time", "end_time"])
 
-    booking = book_time_slot(customer, time_slot)
     ready = Event()
     worker_pid = []
 

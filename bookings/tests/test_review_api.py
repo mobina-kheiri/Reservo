@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 import pytest
 from django.db import connection
@@ -25,7 +26,11 @@ def add_completed_booking(customer, service, days_ago):
     slot = TimeSlot.objects.create(
         service=service, start_time=start, end_time=start + service.duration
     )
-    return complete_booking(book_time_slot(customer, slot))
+    with patch(
+        "bookings.services.timezone.now", return_value=start - timedelta(hours=1)
+    ):
+        booking = book_time_slot(customer, slot)
+    return complete_booking(booking)
 
 
 def add_review(customer, service, days_ago, rating=5):

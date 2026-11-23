@@ -4,6 +4,7 @@ from decimal import Decimal
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from bookings.models import Booking, Review
@@ -37,6 +38,40 @@ def test_booking_marks_the_time_slot_as_booked(customer, time_slot):
     assert booking.status == Booking.Status.CONFIRMED
     time_slot.refresh_from_db()
     assert time_slot.status == TimeSlot.Status.BOOKED
+
+
+@pytest.mark.parametrize("seconds_after_start", [0, 1])
+def test_booking_refuses_started_slot(
+    customer, time_slot, monkeypatch, seconds_after_start
+):
+    now = time_slot.start_time + timedelta(seconds=seconds_after_start)
+    monkeypatch.setattr("bookings.services.timezone.now", lambda: now)
+    with pytest.raises(ValidationError, match="already started"):
+        book_time_slot(customer, time_slot)
+    assert not Booking.objects.exists()
+    time_slot.refresh_from_db()
+    assert time_slot.status == TimeSlot.Status.AVAILABLE
+
+
+def test_booking_checks_current_start_time(customer, time_slot):
+    start = timezone.now() - timedelta(hours=1)
+    TimeSlot.objects.filter(pk=time_slot.pk).update(
+        start_time=start, end_time=start + time_slot.service.duration
+    )
+    with pytest.raises(ValidationError, match="already started"):
+        book_time_slot(customer, time_slot)
+    assert not Booking.objects.exists()
+
+
+def test_booking_refuses_currently_inactive_service(customer, time_slot):
+    # Cache the active service on the caller's object, then disable it in the DB.
+    service = time_slot.service
+    Service.objects.filter(pk=service.pk).update(is_active=False)
+    with pytest.raises(ValidationError, match="This service is not available"):
+        book_time_slot(customer, time_slot)
+    assert not Booking.objects.exists()
+    time_slot.refresh_from_db()
+    assert time_slot.status == TimeSlot.Status.AVAILABLE
 
 
 def test_double_booking_gives_a_clean_error(customer, time_slot):

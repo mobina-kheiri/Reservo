@@ -14,6 +14,10 @@ def book_time_slot(customer, time_slot):
             time_slot = TimeSlot.objects.select_for_update().get(pk=time_slot.pk)
             if time_slot.status != TimeSlot.Status.AVAILABLE:
                 raise ValidationError("This time slot is not available.")
+            if time_slot.start_time <= timezone.now():
+                raise ValidationError("This time slot has already started.")
+            if not time_slot.service.is_active:
+                raise ValidationError("This service is not available.")
             booking = Booking.objects.create(customer=customer, time_slot=time_slot)
             time_slot.status = TimeSlot.Status.BOOKED
             time_slot.save(update_fields=["status"])

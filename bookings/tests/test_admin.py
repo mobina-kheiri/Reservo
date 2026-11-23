@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
 from django.urls import reverse
@@ -67,7 +68,10 @@ def test_cancel_action_skips_bookings_that_break_a_rule(
     started_slot = TimeSlot.objects.create(
         service=service, start_time=start, end_time=start + service.duration
     )
-    started = book_time_slot(customer, started_slot)
+    with patch(
+        "bookings.services.timezone.now", return_value=start - timedelta(hours=1)
+    ):
+        started = book_time_slot(customer, started_slot)
 
     response = run_action(staff_client, "cancel_selected", [booking, started])
 
@@ -83,7 +87,10 @@ def test_complete_action_uses_the_service(staff_client, customer, service):
     ended_slot = TimeSlot.objects.create(
         service=service, start_time=start, end_time=start + service.duration
     )
-    ended = book_time_slot(customer, ended_slot)
+    with patch(
+        "bookings.services.timezone.now", return_value=start - timedelta(hours=1)
+    ):
+        ended = book_time_slot(customer, ended_slot)
 
     response = run_action(staff_client, "complete_selected", [ended])
 

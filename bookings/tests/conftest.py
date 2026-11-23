@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
 from django.utils import timezone
@@ -32,7 +33,11 @@ def completed_booking(customer, service):
     ended_slot = TimeSlot.objects.create(
         service=service, start_time=start, end_time=start + service.duration
     )
-    return complete_booking(book_time_slot(customer, ended_slot))
+    with patch(
+        "bookings.services.timezone.now", return_value=start - timedelta(hours=1)
+    ):
+        booking = book_time_slot(customer, ended_slot)
+    return complete_booking(booking)
 
 
 @pytest.fixture
