@@ -1,9 +1,11 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from threading import Event
 from time import monotonic, sleep
 
 import pytest
 from django.db import connection, transaction
+from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from businesses.models import TimeSlot
@@ -69,9 +71,18 @@ def test_operation_waits_then_checks_current_status(time_slot, operation, initia
 
 
 @pytest.mark.parametrize("held_row", ["slot", "booking"])
-def test_cancellation_waits_for_both_rows(customer, time_slot, held_row):
+@pytest.mark.parametrize("operation", ["cancel", "complete"])
+def test_booking_transition_waits_for_both_rows(
+    customer, time_slot, held_row, operation
+):
     from bookings.models import Booking
-    from bookings.services import book_time_slot, cancel_booking
+    from bookings.services import book_time_slot, cancel_booking, complete_booking
+
+    if operation == "complete":
+        start = timezone.now() - timedelta(days=1)
+        time_slot.start_time = start
+        time_slot.end_time = start + time_slot.service.duration
+        time_slot.save(update_fields=["start_time", "end_time"])
 
     booking = book_time_slot(customer, time_slot)
     ready = Event()
@@ -86,7 +97,10 @@ def test_cancellation_waits_for_both_rows(customer, time_slot, held_row):
                 worker_pid.append(cursor.fetchone()[0])
             ready.set()
             with pytest.raises(ValidationError, match="Only confirmed bookings"):
-                cancel_booking(stale, customer)
+                if operation == "cancel":
+                    cancel_booking(stale, customer)
+                else:
+                    complete_booking(stale)
         finally:
             connection.close()
 
@@ -109,8 +123,11 @@ def test_cancellation_waits_for_both_rows(customer, time_slot, held_row):
                     break
                 sleep(0.01)
             assert blocked
-            Booking.objects.filter(pk=booking.pk).update(status="cancelled")
+            final_status = "cancelled" if operation == "cancel" else "completed"
+            Booking.objects.filter(pk=booking.pk).update(status=final_status)
         future.result(timeout=6)
-    # The rejected duplicate cancellation must not free the slot again.
+    booking.refresh_from_db()
+    assert booking.status == final_status
+    # A rejected duplicate transition must leave the slot unchanged.
     time_slot.refresh_from_db()
     assert time_slot.status == "booked"

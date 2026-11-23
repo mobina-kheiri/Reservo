@@ -50,6 +50,9 @@ def cancel_booking(booking, user):
 def complete_booking(booking):
     """Complete a confirmed booking after its time slot has ended."""
     with transaction.atomic():
+        time_slot = TimeSlot.objects.select_for_update().get(pk=booking.time_slot_id)
+        booking = Booking.objects.select_for_update().get(pk=booking.pk)
+        booking.time_slot = time_slot
         if booking.status != Booking.Status.CONFIRMED:
             raise ValidationError("Only confirmed bookings can be completed.")
 

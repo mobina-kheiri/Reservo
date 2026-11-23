@@ -51,7 +51,7 @@ class BookingViewSet(
     def complete(self, request, pk=None):
         # get_object() also runs IsOwner.has_object_permission()
         booking = self.get_object()
-        complete_booking(booking)
+        booking = complete_booking(booking)
         return Response(self.get_serializer(booking).data)
 
 

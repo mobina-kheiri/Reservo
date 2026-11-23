@@ -62,6 +62,32 @@ def test_cannot_complete_before_the_slot_has_ended(booking):
     assert booking.status == Booking.Status.CONFIRMED
 
 
+@pytest.mark.parametrize("status", [Booking.Status.CANCELLED, Booking.Status.COMPLETED])
+def test_stale_booking_cannot_overwrite_final_status(ended_booking, status):
+    Booking.objects.filter(pk=ended_booking.pk).update(status=status)
+
+    with pytest.raises(ValidationError, match="Only confirmed bookings"):
+        complete_booking(ended_booking)
+
+    ended_booking.refresh_from_db()
+    assert ended_booking.status == status
+
+
+def test_completion_checks_current_slot_end_time(ended_booking):
+    # Cache the old, ended slot on the Python object before changing the DB.
+    slot = ended_booking.time_slot
+    start = timezone.now() + timedelta(days=1)
+    TimeSlot.objects.filter(pk=slot.pk).update(
+        start_time=start, end_time=start + slot.service.duration
+    )
+
+    with pytest.raises(ValidationError, match="after its time slot has ended"):
+        complete_booking(ended_booking)
+
+    ended_booking.refresh_from_db()
+    assert ended_booking.status == Booking.Status.CONFIRMED
+
+
 # --- the API ---
 
 
