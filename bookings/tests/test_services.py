@@ -7,6 +7,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
+from bookings.exceptions import SlotUnavailableError
 from bookings.models import Booking, Review
 from bookings.services import (
     book_time_slot,
@@ -77,11 +78,11 @@ def test_booking_refuses_currently_inactive_service(customer, time_slot):
 def test_double_booking_gives_a_clean_error(customer, time_slot):
     book_time_slot(customer, time_slot)
 
-    with pytest.raises(ValidationError) as error:
+    with pytest.raises(SlotUnavailableError) as error:
         book_time_slot(customer, time_slot)
 
     # The locked re-read sees "booked" and stops before the database has to
-    assert error.value.detail == ["This time slot is not available."]
+    assert str(error.value) == "This time slot is not available."
     assert Booking.objects.count() == 1
 
 
@@ -118,10 +119,10 @@ def test_only_an_available_time_slot_can_be_booked(customer, request, slot_fixtu
     # Any caller (API, admin, shell) gets this rule, not only the serializer
     time_slot = request.getfixturevalue(slot_fixture)
 
-    with pytest.raises(ValidationError) as error:
+    with pytest.raises(SlotUnavailableError) as error:
         book_time_slot(customer, time_slot)
 
-    assert error.value.detail == ["This time slot is not available."]
+    assert str(error.value) == "This time slot is not available."
     assert not Booking.objects.exists()
 
 

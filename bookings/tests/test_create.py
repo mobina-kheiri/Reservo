@@ -24,6 +24,33 @@ def test_customer_can_book_a_free_time_slot(api_client, customer, time_slot):
     assert time_slot.status == TimeSlot.Status.BOOKED
 
 
+def test_slot_booked_after_validation_returns_business_error(
+    api_client, customer, time_slot, monkeypatch
+):
+    from bookings.serializers import BookingSerializer
+
+    original_create = BookingSerializer.create
+
+    def create_after_another_booking(self, validated_data):
+        from bookings.services import book_time_slot
+
+        book_time_slot(customer, time_slot)
+        return original_create(self, validated_data)
+
+    monkeypatch.setattr(BookingSerializer, "create", create_after_another_booking)
+    api_client.force_authenticate(customer)
+    response = api_client.post(BOOKINGS_URL, {"time_slot": time_slot.pk}, format="json")
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "error": {
+            "code": "slot_unavailable",
+            "message": "This time slot is not available.",
+        }
+    }
+    assert Booking.objects.count() == 1
+
+
 @pytest.mark.parametrize(
     ("who", "expected_status"),
     [("anonymous", 401), ("owner", 403), ("other_owner", 403)],
