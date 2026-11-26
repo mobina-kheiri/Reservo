@@ -22,6 +22,13 @@ class SlotStartedError(BookingError):
     message = "This time slot has already started."
 
 
+class SlotAlreadyBookedError(BookingError):
+    """The database refused a second active booking for the slot."""
+
+    code = "slot_already_booked"
+    message = "This time slot is already booked."
+
+
 class ServiceInactiveError(BookingError):
     """The slot's service is inactive."""
 

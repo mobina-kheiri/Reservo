@@ -5,6 +5,7 @@ from rest_framework.exceptions import ValidationError
 
 from bookings.exceptions import (
     ServiceInactiveError,
+    SlotAlreadyBookedError,
     SlotStartedError,
     SlotUnavailableError,
 )
@@ -27,7 +28,13 @@ def book_time_slot(customer, time_slot):
             time_slot.status = TimeSlot.Status.BOOKED
             time_slot.save(update_fields=["status"])
     except IntegrityError as exc:
-        raise ValidationError("This time slot is already booked.") from exc
+        diagnostics = getattr(exc.__cause__, "diag", None)
+        if (
+            getattr(diagnostics, "constraint_name", None)
+            == "unique_active_booking_per_time_slot"
+        ):
+            raise SlotAlreadyBookedError() from exc
+        raise
     return booking
 
 

@@ -2,13 +2,14 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from django.db import connection
+from django.db import IntegrityError, connection
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from bookings.exceptions import (
     ServiceInactiveError,
+    SlotAlreadyBookedError,
     SlotStartedError,
     SlotUnavailableError,
 )
@@ -96,11 +97,51 @@ def test_constraint_still_catches_a_double_booking_on_drifted_data(customer, tim
     book_time_slot(customer, time_slot)
     TimeSlot.objects.filter(pk=time_slot.pk).update(status=TimeSlot.Status.AVAILABLE)
 
-    with pytest.raises(ValidationError) as error:
+    with pytest.raises(SlotAlreadyBookedError) as error:
         book_time_slot(customer, time_slot)
 
-    assert error.value.detail == ["This time slot is already booked."]
+    assert str(error.value) == "This time slot is already booked."
+    assert (
+        error.value.__cause__.__cause__.diag.constraint_name
+        == "unique_active_booking_per_time_slot"
+    )
     assert Booking.objects.count() == 1
+
+
+def test_unrelated_integrity_failure_is_not_reported_as_double_booking(
+    customer, time_slot, monkeypatch
+):
+    def invalid_save(self, **kwargs):
+        # A real PostgreSQL NOT NULL violation after the booking INSERT.
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE businesses_timeslot SET status = NULL WHERE id = %s", [self.pk]
+            )
+
+    monkeypatch.setattr(TimeSlot, "save", invalid_save)
+    with pytest.raises(IntegrityError) as error:
+        book_time_slot(customer, time_slot)
+
+    assert error.value.__cause__.diag.column_name == "status"
+    assert not Booking.objects.exists()
+    time_slot.refresh_from_db()
+    assert time_slot.status == TimeSlot.Status.AVAILABLE
+
+
+def test_integrity_error_without_database_diagnostics_is_preserved(
+    customer, time_slot, monkeypatch
+):
+    original = IntegrityError("no database diagnostics")
+
+    def broken_save(self, **kwargs):
+        raise original
+
+    monkeypatch.setattr(TimeSlot, "save", broken_save)
+    with pytest.raises(IntegrityError) as error:
+        book_time_slot(customer, time_slot)
+
+    assert error.value is original
+    assert not Booking.objects.exists()
 
 
 def test_nothing_is_saved_if_updating_the_time_slot_fails(

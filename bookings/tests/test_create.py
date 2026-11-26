@@ -51,6 +51,27 @@ def test_slot_booked_after_validation_returns_business_error(
     assert Booking.objects.count() == 1
 
 
+def test_database_double_booking_returns_specific_business_error(
+    api_client, customer, time_slot
+):
+    from bookings.services import book_time_slot
+
+    book_time_slot(customer, time_slot)
+    # Simulate inconsistent slot status: validation passes, the constraint refuses.
+    TimeSlot.objects.filter(pk=time_slot.pk).update(status=TimeSlot.Status.AVAILABLE)
+    api_client.force_authenticate(customer)
+    response = api_client.post(BOOKINGS_URL, {"time_slot": time_slot.pk}, format="json")
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "error": {
+            "code": "slot_already_booked",
+            "message": "This time slot is already booked.",
+        }
+    }
+    assert Booking.objects.count() == 1
+
+
 @pytest.mark.parametrize(
     "change,code,message",
     [
