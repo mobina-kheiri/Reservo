@@ -28,6 +28,22 @@ def run_action(staff_client, action, bookings):
     )
 
 
+@pytest.mark.parametrize(
+    "action,message",
+    [
+        ("cancel_selected", "Only confirmed bookings can be cancelled."),
+        ("complete_selected", "Only confirmed bookings can be completed."),
+    ],
+)
+def test_admin_reports_final_booking_error(staff_client, booking, action, message):
+    Booking.objects.filter(pk=booking.pk).update(status=Booking.Status.CANCELLED)
+    response = run_action(staff_client, action, [booking])
+    assert response.status_code == 200
+    assert f"1 skipped. #{booking.pk}: {message}" in response.content.decode()
+    booking.refresh_from_db()
+    assert booking.status == Booking.Status.CANCELLED
+
+
 def test_staff_can_see_bookings_but_not_edit_them(staff_client, booking):
     change_url = reverse("admin:bookings_booking_change", args=[booking.id])
 

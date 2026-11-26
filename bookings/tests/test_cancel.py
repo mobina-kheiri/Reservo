@@ -3,8 +3,8 @@ from unittest.mock import patch
 
 import pytest
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
 
+from bookings.exceptions import CancellationNotAllowedError, CancellationTooLateError
 from bookings.models import Booking
 from bookings.services import book_time_slot, cancel_booking
 from businesses.models import TimeSlot
@@ -16,6 +16,24 @@ BOOKINGS_URL = "/api/v1/bookings/"
 
 def cancel_url(booking):
     return f"{BOOKINGS_URL}{booking.id}/cancel/"
+
+
+@pytest.mark.parametrize("status", [Booking.Status.CANCELLED, Booking.Status.COMPLETED])
+def test_api_refuses_cancellation_of_final_booking(
+    api_client, customer, booking, status
+):
+    Booking.objects.filter(pk=booking.pk).update(status=status)
+    api_client.force_authenticate(customer)
+    response = api_client.post(cancel_url(booking))
+    assert response.status_code == 400
+    assert response.json() == {
+        "error": {
+            "code": "cancellation_not_allowed",
+            "message": "Only confirmed bookings can be cancelled.",
+        }
+    }
+    booking.refresh_from_db()
+    assert booking.status == status
 
 
 @pytest.fixture
@@ -48,22 +66,23 @@ def test_only_confirmed_bookings_can_be_cancelled(customer, booking, status):
     Booking.objects.filter(pk=booking.pk).update(status=status)
     booking.refresh_from_db()
 
-    with pytest.raises(ValidationError) as error:
+    with pytest.raises(CancellationNotAllowedError) as error:
         cancel_booking(booking, customer)
 
-    assert error.value.detail == ["Only confirmed bookings can be cancelled."]
+    assert str(error.value) == "Only confirmed bookings can be cancelled."
     booking.refresh_from_db()
     assert booking.status == status
     assert booking.cancelled_by is None
 
 
 def test_cannot_cancel_after_the_slot_has_started(customer, started_booking):
-    with pytest.raises(ValidationError) as error:
+    with pytest.raises(CancellationTooLateError) as error:
         cancel_booking(started_booking, customer)
 
-    assert error.value.detail == [
-        "A booking cannot be cancelled after its time slot has started."
-    ]
+    assert (
+        str(error.value)
+        == "A booking cannot be cancelled after its time slot has started."
+    )
     started_booking.refresh_from_db()
     assert started_booking.status == Booking.Status.CONFIRMED
 
@@ -158,9 +177,12 @@ def test_api_returns_the_rule_message(api_client, customer, started_booking):
     response = api_client.post(cancel_url(started_booking))
 
     assert response.status_code == 400
-    assert response.data == [
-        "A booking cannot be cancelled after its time slot has started."
-    ]
+    assert response.data == {
+        "error": {
+            "code": "cancellation_too_late",
+            "message": "A booking cannot be cancelled after its time slot has started.",
+        }
+    }
 
 
 def test_slot_can_be_booked_again_after_cancel(
@@ -193,7 +215,7 @@ def test_stale_cancellation_cannot_free_a_rebooked_slot(customer, booking):
     cancel_booking(booking, customer)
     new_booking = book_time_slot(customer, booking.time_slot)
 
-    with pytest.raises(ValidationError, match="Only confirmed bookings"):
+    with pytest.raises(CancellationNotAllowedError, match="Only confirmed bookings"):
         cancel_booking(stale, customer)
 
     new_booking.refresh_from_db()

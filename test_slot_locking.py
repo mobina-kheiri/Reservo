@@ -8,6 +8,7 @@ from django.db import connection, transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
+from bookings.exceptions import CancellationNotAllowedError, CompletionNotAllowedError
 from businesses.models import TimeSlot
 from businesses.services import close_time_slot, reopen_time_slot
 
@@ -96,7 +97,12 @@ def test_booking_transition_waits_for_both_rows(
                 cursor.execute("SELECT pg_backend_pid()")
                 worker_pid.append(cursor.fetchone()[0])
             ready.set()
-            with pytest.raises(ValidationError, match="Only confirmed bookings"):
+            expected_error = (
+                CancellationNotAllowedError
+                if operation == "cancel"
+                else CompletionNotAllowedError
+            )
+            with pytest.raises(expected_error, match="Only confirmed bookings"):
                 if operation == "cancel":
                     cancel_booking(stale, customer)
                 else:

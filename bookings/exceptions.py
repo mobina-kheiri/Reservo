@@ -34,3 +34,31 @@ class ServiceInactiveError(BookingError):
 
     code = "service_inactive"
     message = "This service is not available."
+
+
+class CancellationNotAllowedError(BookingError):
+    """Only confirmed bookings can be cancelled."""
+
+    code = "cancellation_not_allowed"
+    message = "Only confirmed bookings can be cancelled."
+
+
+class CancellationTooLateError(BookingError):
+    """A booking cannot be cancelled after its time slot has started."""
+
+    code = "cancellation_too_late"
+    message = "A booking cannot be cancelled after its time slot has started."
+
+
+class CompletionNotAllowedError(BookingError):
+    """Only confirmed bookings can be completed."""
+
+    code = "completion_not_allowed"
+    message = "Only confirmed bookings can be completed."
+
+
+class CompletionTooEarlyError(BookingError):
+    """A booking can only be completed after its time slot has ended."""
+
+    code = "completion_too_early"
+    message = "A booking can only be completed after its time slot has ended."

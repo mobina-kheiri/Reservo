@@ -4,6 +4,10 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from bookings.exceptions import (
+    CancellationNotAllowedError,
+    CancellationTooLateError,
+    CompletionNotAllowedError,
+    CompletionTooEarlyError,
     ServiceInactiveError,
     SlotAlreadyBookedError,
     SlotStartedError,
@@ -46,11 +50,9 @@ def cancel_booking(booking, user):
         booking = Booking.objects.select_for_update().get(pk=booking.pk)
         booking.time_slot = time_slot
         if booking.status != Booking.Status.CONFIRMED:
-            raise ValidationError("Only confirmed bookings can be cancelled.")
+            raise CancellationNotAllowedError()
         if booking.time_slot.start_time <= timezone.now():
-            raise ValidationError(
-                "A booking cannot be cancelled after its time slot has started."
-            )
+            raise CancellationTooLateError()
 
         booking.status = Booking.Status.CANCELLED
         booking.cancelled_at = timezone.now()
@@ -70,12 +72,10 @@ def complete_booking(booking):
         booking = Booking.objects.select_for_update().get(pk=booking.pk)
         booking.time_slot = time_slot
         if booking.status != Booking.Status.CONFIRMED:
-            raise ValidationError("Only confirmed bookings can be completed.")
+            raise CompletionNotAllowedError()
 
         if booking.time_slot.end_time > timezone.now():
-            raise ValidationError(
-                "A booking can only be completed after its time slot has ended."
-            )
+            raise CompletionTooEarlyError()
 
         booking.status = Booking.Status.COMPLETED
         booking.save(update_fields=["status"])

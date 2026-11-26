@@ -1,6 +1,6 @@
 from django.contrib import admin, messages
-from rest_framework.exceptions import ValidationError
 
+from bookings.exceptions import BookingError
 from bookings.models import Booking
 from bookings.services import cancel_booking, complete_booking
 
@@ -46,8 +46,8 @@ class BookingAdmin(admin.ModelAdmin):
             try:
                 cancel_booking(booking, request.user)
                 done += 1
-            except ValidationError as error:
-                skipped.append(f"#{booking.id}: {error.detail[0]}")
+            except BookingError as error:
+                skipped.append(f"#{booking.id}: {error}")
         self._report(request, "cancelled", done, skipped)
 
     @admin.action(description="Complete selected bookings")
@@ -58,8 +58,8 @@ class BookingAdmin(admin.ModelAdmin):
         for booking in queryset:
             try:
                 complete_booking(booking)
-            except ValidationError as exc:
-                skipped.append(f"#{booking.pk}: {exc.detail[0]}")
+            except BookingError as exc:
+                skipped.append(f"#{booking.pk}: {exc}")
             else:
                 completed += 1
 

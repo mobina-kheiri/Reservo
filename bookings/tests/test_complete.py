@@ -3,9 +3,9 @@ from unittest.mock import patch
 
 import pytest
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
 
 from accounts.models import User
+from bookings.exceptions import CompletionNotAllowedError, CompletionTooEarlyError
 from bookings.models import Booking
 from bookings.services import book_time_slot, complete_booking
 from businesses.models import TimeSlot
@@ -17,6 +17,24 @@ BOOKINGS_URL = "/api/v1/bookings/"
 
 def complete_url(booking):
     return f"{BOOKINGS_URL}{booking.id}/complete/"
+
+
+@pytest.mark.parametrize("status", [Booking.Status.CANCELLED, Booking.Status.COMPLETED])
+def test_api_refuses_completion_of_final_booking(
+    api_client, owner, ended_booking, status
+):
+    Booking.objects.filter(pk=ended_booking.pk).update(status=status)
+    api_client.force_authenticate(owner)
+    response = api_client.post(complete_url(ended_booking))
+    assert response.status_code == 400
+    assert response.json() == {
+        "error": {
+            "code": "completion_not_allowed",
+            "message": "Only confirmed bookings can be completed.",
+        }
+    }
+    ended_booking.refresh_from_db()
+    assert ended_booking.status == status
 
 
 @pytest.fixture
@@ -47,21 +65,22 @@ def test_only_confirmed_bookings_can_be_completed(ended_booking, status):
     Booking.objects.filter(pk=ended_booking.pk).update(status=status)
     ended_booking.refresh_from_db()
 
-    with pytest.raises(ValidationError) as error:
+    with pytest.raises(CompletionNotAllowedError) as error:
         complete_booking(ended_booking)
 
-    assert error.value.detail == ["Only confirmed bookings can be completed."]
+    assert str(error.value) == "Only confirmed bookings can be completed."
     ended_booking.refresh_from_db()
     assert ended_booking.status == status
 
 
 def test_cannot_complete_before_the_slot_has_ended(booking):
-    with pytest.raises(ValidationError) as error:
+    with pytest.raises(CompletionTooEarlyError) as error:
         complete_booking(booking)
 
-    assert error.value.detail == [
-        "A booking can only be completed after its time slot has ended."
-    ]
+    assert (
+        str(error.value)
+        == "A booking can only be completed after its time slot has ended."
+    )
     booking.refresh_from_db()
     assert booking.status == Booking.Status.CONFIRMED
 
@@ -70,7 +89,7 @@ def test_cannot_complete_before_the_slot_has_ended(booking):
 def test_stale_booking_cannot_overwrite_final_status(ended_booking, status):
     Booking.objects.filter(pk=ended_booking.pk).update(status=status)
 
-    with pytest.raises(ValidationError, match="Only confirmed bookings"):
+    with pytest.raises(CompletionNotAllowedError, match="Only confirmed bookings"):
         complete_booking(ended_booking)
 
     ended_booking.refresh_from_db()
@@ -85,7 +104,7 @@ def test_completion_checks_current_slot_end_time(ended_booking):
         start_time=start, end_time=start + slot.service.duration
     )
 
-    with pytest.raises(ValidationError, match="after its time slot has ended"):
+    with pytest.raises(CompletionTooEarlyError, match="after its time slot has ended"):
         complete_booking(ended_booking)
 
     ended_booking.refresh_from_db()
@@ -141,9 +160,12 @@ def test_api_returns_the_rule_message(api_client, owner, booking):
     response = api_client.post(complete_url(booking))
 
     assert response.status_code == 400
-    assert response.data == [
-        "A booking can only be completed after its time slot has ended."
-    ]
+    assert response.data == {
+        "error": {
+            "code": "completion_too_early",
+            "message": "A booking can only be completed after its time slot has ended.",
+        }
+    }
 
 
 def test_owner_cannot_complete_a_booking_they_only_made_as_a_customer(
