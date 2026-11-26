@@ -52,6 +52,42 @@ def test_slot_booked_after_validation_returns_business_error(
 
 
 @pytest.mark.parametrize(
+    "change,code,message",
+    [
+        ("started", "slot_started", "This time slot has already started."),
+        ("inactive", "service_inactive", "This service is not available."),
+    ],
+)
+def test_slot_changes_after_validation_return_business_errors(
+    api_client, customer, time_slot, monkeypatch, change, code, message
+):
+    from bookings.serializers import BookingSerializer
+    from businesses.models import Service
+
+    original_create = BookingSerializer.create
+
+    def create_after_change(self, validated_data):
+        if change == "started":
+            start = timezone.now() - timedelta(hours=1)
+            TimeSlot.objects.filter(pk=time_slot.pk).update(
+                start_time=start, end_time=start + time_slot.service.duration
+            )
+        else:
+            Service.objects.filter(pk=time_slot.service_id).update(is_active=False)
+        return original_create(self, validated_data)
+
+    monkeypatch.setattr(BookingSerializer, "create", create_after_change)
+    api_client.force_authenticate(customer)
+    response = api_client.post(BOOKINGS_URL, {"time_slot": time_slot.pk}, format="json")
+
+    assert response.status_code == 400
+    assert response.json() == {"error": {"code": code, "message": message}}
+    assert not Booking.objects.exists()
+    time_slot.refresh_from_db()
+    assert time_slot.status == TimeSlot.Status.AVAILABLE
+
+
+@pytest.mark.parametrize(
     ("who", "expected_status"),
     [("anonymous", 401), ("owner", 403), ("other_owner", 403)],
 )

@@ -3,7 +3,11 @@ from django.db.models import Avg
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from bookings.exceptions import SlotUnavailableError
+from bookings.exceptions import (
+    ServiceInactiveError,
+    SlotStartedError,
+    SlotUnavailableError,
+)
 from bookings.models import Booking, Review
 from businesses.models import BusinessProfile, TimeSlot
 
@@ -16,9 +20,9 @@ def book_time_slot(customer, time_slot):
             if time_slot.status != TimeSlot.Status.AVAILABLE:
                 raise SlotUnavailableError()
             if time_slot.start_time <= timezone.now():
-                raise ValidationError("This time slot has already started.")
+                raise SlotStartedError()
             if not time_slot.service.is_active:
-                raise ValidationError("This service is not available.")
+                raise ServiceInactiveError()
             booking = Booking.objects.create(customer=customer, time_slot=time_slot)
             time_slot.status = TimeSlot.Status.BOOKED
             time_slot.save(update_fields=["status"])

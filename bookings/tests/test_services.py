@@ -7,7 +7,11 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from bookings.exceptions import SlotUnavailableError
+from bookings.exceptions import (
+    ServiceInactiveError,
+    SlotStartedError,
+    SlotUnavailableError,
+)
 from bookings.models import Booking, Review
 from bookings.services import (
     book_time_slot,
@@ -47,7 +51,7 @@ def test_booking_refuses_started_slot(
 ):
     now = time_slot.start_time + timedelta(seconds=seconds_after_start)
     monkeypatch.setattr("bookings.services.timezone.now", lambda: now)
-    with pytest.raises(ValidationError, match="already started"):
+    with pytest.raises(SlotStartedError, match="already started"):
         book_time_slot(customer, time_slot)
     assert not Booking.objects.exists()
     time_slot.refresh_from_db()
@@ -59,7 +63,7 @@ def test_booking_checks_current_start_time(customer, time_slot):
     TimeSlot.objects.filter(pk=time_slot.pk).update(
         start_time=start, end_time=start + time_slot.service.duration
     )
-    with pytest.raises(ValidationError, match="already started"):
+    with pytest.raises(SlotStartedError, match="already started"):
         book_time_slot(customer, time_slot)
     assert not Booking.objects.exists()
 
@@ -68,7 +72,7 @@ def test_booking_refuses_currently_inactive_service(customer, time_slot):
     # Cache the active service on the caller's object, then disable it in the DB.
     service = time_slot.service
     Service.objects.filter(pk=service.pk).update(is_active=False)
-    with pytest.raises(ValidationError, match="This service is not available"):
+    with pytest.raises(ServiceInactiveError, match="This service is not available"):
         book_time_slot(customer, time_slot)
     assert not Booking.objects.exists()
     time_slot.refresh_from_db()
