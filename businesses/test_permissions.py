@@ -160,7 +160,7 @@ def test_other_owner_cannot_create_service_for_another_business(
     )
 
     assert response.status_code == 400
-    assert "business" in response.data
+    assert "business" in response.data["error"]["details"]
     assert Service.objects.count() == initial_count
 
 
@@ -194,7 +194,7 @@ def test_other_owner_cannot_create_a_time_slot_for_another_service(
     )
 
     assert response.status_code == 400
-    assert "service" in response.data
+    assert "service" in response.data["error"]["details"]
     assert not TimeSlot.objects.exists()
 
 
@@ -208,7 +208,7 @@ def test_time_slot_cannot_start_in_the_past(api_client, owner, service):
     )
 
     assert response.status_code == 400
-    assert "start_time" in response.data
+    assert "start_time" in response.data["error"]["details"]
     assert not TimeSlot.objects.exists()
 
 
@@ -271,7 +271,7 @@ def test_time_slot_cannot_move_to_another_service(
     )
 
     assert response.status_code == 400
-    assert "service" in response.data
+    assert "service" in response.data["error"]["details"]
     time_slot.refresh_from_db()
     assert time_slot.service_id != nails.id
 
@@ -298,7 +298,12 @@ def test_owner_cannot_delete_a_booked_time_slot(
     response = api_client.delete(time_slot_url(booked_time_slot))
 
     assert response.status_code == 400
-    assert response.data == ["A booked time slot cannot be deleted."]
+    assert response.data == {
+        "error": {
+            "code": "booked_slot_deletion",
+            "message": "A booked time slot cannot be deleted.",
+        }
+    }
     assert TimeSlot.objects.filter(pk=booked_time_slot.pk).exists()
 
 
@@ -312,7 +317,11 @@ def test_owner_cannot_edit_a_booked_time_slot(api_client, owner, booked_time_slo
 
     assert response.status_code == 400
     assert response.data == {
-        "non_field_errors": ["A booked time slot cannot be changed."]
+        "error": {
+            "code": "validation_error",
+            "message": "Invalid input.",
+            "details": {"non_field_errors": ["A booked time slot cannot be changed."]},
+        }
     }
     booked_time_slot.refresh_from_db()
     assert booked_time_slot.start_time == original_start
@@ -329,9 +338,12 @@ def test_owner_cannot_delete_a_time_slot_with_booking_history(
     response = api_client.delete(time_slot_url(time_slot))
 
     assert response.status_code == 400
-    assert response.data == [
-        "This time slot has booking history and cannot be deleted."
-    ]
+    assert response.data == {
+        "error": {
+            "code": "slot_history_deletion",
+            "message": "This time slot has booking history and cannot be deleted.",
+        }
+    }
     assert TimeSlot.objects.filter(pk=time_slot.pk).exists()
 
 
@@ -374,7 +386,12 @@ def test_a_booked_time_slot_cannot_be_closed(api_client, owner, booked_time_slot
     response = api_client.post(f"{time_slot_url(booked_time_slot)}close/")
 
     assert response.status_code == 400
-    assert response.data == ["Only available time slots can be closed."]
+    assert response.data == {
+        "error": {
+            "code": "slot_close_not_allowed",
+            "message": "Only available time slots can be closed.",
+        }
+    }
     booked_time_slot.refresh_from_db()
     assert booked_time_slot.status == TimeSlot.Status.BOOKED
 
@@ -385,7 +402,12 @@ def test_only_a_closed_time_slot_can_be_reopened(api_client, owner, time_slot):
     response = api_client.post(f"{time_slot_url(time_slot)}reopen/")
 
     assert response.status_code == 400
-    assert response.data == ["Only closed time slots can be reopened."]
+    assert response.data == {
+        "error": {
+            "code": "slot_reopen_not_allowed",
+            "message": "Only closed time slots can be reopened.",
+        }
+    }
     time_slot.refresh_from_db()
     assert time_slot.status == TimeSlot.Status.AVAILABLE
 
@@ -511,7 +533,7 @@ def test_a_filter_value_that_is_not_a_whole_number_is_a_400(
     response = api_client.get(url, {param: value})
 
     assert response.status_code == 400
-    assert param in response.data
+    assert param in response.data["error"]["details"]
 
 
 # --- Inactive services: hidden like closed slots (D4) ---

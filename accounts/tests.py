@@ -41,7 +41,7 @@ def test_register_rejects_duplicate_email(api_client, register_data):
     response = api_client.post(REGISTER_URL, register_data)
 
     assert response.status_code == 400
-    assert "email" in response.data
+    assert "email" in response.data["error"]["details"]
     assert User.objects.count() == 1
 
 
@@ -51,7 +51,7 @@ def test_register_rejects_weak_password(api_client, register_data):
     response = api_client.post(REGISTER_URL, register_data)
 
     assert response.status_code == 400
-    assert "password" in response.data
+    assert "password" in response.data["error"]["details"]
     assert not User.objects.exists()
 
 
@@ -61,7 +61,7 @@ def test_register_rejects_unknown_role(api_client, register_data):
     response = api_client.post(REGISTER_URL, register_data)
 
     assert response.status_code == 400
-    assert "role" in response.data
+    assert "role" in response.data["error"]["details"]
     assert not User.objects.exists()
 
 
@@ -137,7 +137,10 @@ def test_me_rejects_a_refresh_token(api_client, tokens):
     response = api_client.get(ME_URL)
 
     assert response.status_code == 401
-    assert response.data["messages"][0]["message"] == "Token has wrong type"
+    assert (
+        response.data["error"]["details"]["messages"][0]["message"]
+        == "Token has wrong type"
+    )
 
 
 @pytest.fixture

@@ -20,6 +20,9 @@ from django.urls import include, path
 
 from .views import health_check
 
+handler404 = "config.views.api_not_found"
+handler500 = "config.views.api_server_error"
+
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("health/", health_check, name="health-check"),

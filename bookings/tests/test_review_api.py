@@ -151,7 +151,7 @@ def test_a_business_filter_that_is_not_a_whole_number_is_a_400(api_client, value
     response = api_client.get(REVIEWS_URL, {"business": value})
 
     assert response.status_code == 400
-    assert "business" in response.data
+    assert "business" in response.data["error"]["details"]
 
 
 # --- Creating a review ---
@@ -232,7 +232,15 @@ def test_another_customers_booking_looks_like_it_does_not_exist(
 
     assert response.status_code == 400
     assert response.data == {
-        "booking": [f'Invalid pk "{completed_booking.id}" - object does not exist.']
+        "error": {
+            "code": "validation_error",
+            "message": "Invalid input.",
+            "details": {
+                "booking": [
+                    f'Invalid pk "{completed_booking.id}" - object does not exist.'
+                ]
+            },
+        }
     }
     assert not Review.objects.exists()
 
@@ -242,7 +250,11 @@ def test_a_booking_that_does_not_exist_gives_the_same_error(api_client, customer
 
     assert response.status_code == 400
     assert response.data == {
-        "booking": ['Invalid pk "999999" - object does not exist.']
+        "error": {
+            "code": "validation_error",
+            "message": "Invalid input.",
+            "details": {"booking": ['Invalid pk "999999" - object does not exist.']},
+        }
     }
 
 
@@ -284,7 +296,7 @@ def test_a_rating_must_be_between_1_and_5(
     )
 
     assert response.status_code == 400
-    assert "rating" in response.data
+    assert "rating" in response.data["error"]["details"]
     assert not Review.objects.exists()
 
 
@@ -298,7 +310,7 @@ def test_booking_and_rating_are_required(
     response = post_review(api_client, customer, **body)
 
     assert response.status_code == 400
-    assert missing in response.data
+    assert missing in response.data["error"]["details"]
 
 
 @pytest.mark.parametrize("who", ["anonymous", "customer", "owner"])
@@ -387,7 +399,13 @@ def test_the_booking_of_a_review_cannot_be_changed(
     )
 
     assert response.status_code == 400
-    assert response.data == {"booking": ["A review's booking cannot be changed."]}
+    assert response.data == {
+        "error": {
+            "code": "validation_error",
+            "message": "Invalid input.",
+            "details": {"booking": ["A review's booking cannot be changed."]},
+        }
+    }
     original_booking_id = review.booking_id
     review.refresh_from_db()
     assert (review.booking_id, review.rating) == (original_booking_id, 4)
@@ -397,7 +415,7 @@ def test_an_edit_with_an_unknown_booking_is_also_a_400(api_client, customer, rev
     response = patch_review(api_client, customer, review, booking=999999)
 
     assert response.status_code == 400
-    assert "booking" in response.data
+    assert "booking" in response.data["error"]["details"]
 
 
 def test_an_empty_comment_clears_the_comment(api_client, customer, review):
@@ -412,7 +430,7 @@ def test_a_null_comment_is_a_400(api_client, customer, review):
     response = patch_review(api_client, customer, review, comment=None)
 
     assert response.status_code == 400
-    assert "comment" in response.data
+    assert "comment" in response.data["error"]["details"]
     review.refresh_from_db()
     assert review.comment == "Good"
 
@@ -440,7 +458,7 @@ def test_an_edit_needs_a_rating_between_1_and_5(
     response = patch_review(api_client, customer, review, rating=rating)
 
     assert response.status_code == 400
-    assert "rating" in response.data
+    assert "rating" in response.data["error"]["details"]
     review.refresh_from_db()
     business.refresh_from_db()
     assert (review.rating, business.average_rating) == (4, Decimal("4.00"))

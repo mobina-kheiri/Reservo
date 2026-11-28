@@ -131,7 +131,13 @@ def test_cannot_book_an_already_booked_time_slot(
     )
 
     assert response.status_code == 400
-    assert response.data == {"time_slot": ["This time slot is already booked."]}
+    assert response.data == {
+        "error": {
+            "code": "validation_error",
+            "message": "Invalid input.",
+            "details": {"time_slot": ["This time slot is already booked."]},
+        }
+    }
     assert not Booking.objects.exists()
 
 
@@ -145,7 +151,13 @@ def test_cannot_book_a_time_slot_that_has_started(api_client, customer, service)
     response = api_client.post(BOOKINGS_URL, {"time_slot": past_slot.id}, format="json")
 
     assert response.status_code == 400
-    assert response.data == {"time_slot": ["This time slot has already started."]}
+    assert response.data == {
+        "error": {
+            "code": "validation_error",
+            "message": "Invalid input.",
+            "details": {"time_slot": ["This time slot has already started."]},
+        }
+    }
     assert not Booking.objects.exists()
 
 
@@ -160,7 +172,13 @@ def test_cannot_book_a_time_slot_of_an_inactive_service(
 
     assert response.status_code == 400
     assert response.data == {
-        "time_slot": [f'Invalid pk "{time_slot.id}" - object does not exist.']
+        "error": {
+            "code": "validation_error",
+            "message": "Invalid input.",
+            "details": {
+                "time_slot": [f'Invalid pk "{time_slot.id}" - object does not exist.']
+            },
+        }
     }
     assert not Booking.objects.exists()
 
@@ -192,6 +210,14 @@ def test_cannot_book_a_closed_time_slot(api_client, customer, closed_time_slot):
     assert response.status_code == 400
     # A closed slot "does not exist" for customers (same as the 404 above)
     assert response.data == {
-        "time_slot": [f'Invalid pk "{closed_time_slot.id}" - object does not exist.']
+        "error": {
+            "code": "validation_error",
+            "message": "Invalid input.",
+            "details": {
+                "time_slot": [
+                    f'Invalid pk "{closed_time_slot.id}" - object does not exist.'
+                ]
+            },
+        }
     }
     assert not Booking.objects.exists()

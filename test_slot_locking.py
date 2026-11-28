@@ -6,9 +6,9 @@ from time import monotonic, sleep
 import pytest
 from django.db import connection, transaction
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
 
 from bookings.exceptions import CancellationNotAllowedError, CompletionNotAllowedError
+from businesses.exceptions import SlotCloseNotAllowedError, SlotReopenNotAllowedError
 from businesses.models import TimeSlot
 from businesses.services import close_time_slot, reopen_time_slot
 
@@ -22,7 +22,11 @@ def test_stale_slot_cannot_overwrite_new_status(time_slot, operation, initial):
     TimeSlot.objects.filter(pk=time_slot.pk).update(status=initial)
     stale = TimeSlot.objects.get(pk=time_slot.pk)
     TimeSlot.objects.filter(pk=time_slot.pk).update(status="booked")
-    with pytest.raises(ValidationError):
+    with pytest.raises(
+        SlotCloseNotAllowedError
+        if operation == close_time_slot
+        else SlotReopenNotAllowedError
+    ):
         operation(stale)
     time_slot.refresh_from_db()
     assert time_slot.status == "booked"
@@ -44,7 +48,11 @@ def test_operation_waits_then_checks_current_status(time_slot, operation, initia
                 cursor.execute("SELECT pg_backend_pid()")
                 worker_pid.append(cursor.fetchone()[0])
             ready.set()
-            with pytest.raises(ValidationError):
+            with pytest.raises(
+                SlotCloseNotAllowedError
+                if operation == close_time_slot
+                else SlotReopenNotAllowedError
+            ):
                 operation(stale)
         finally:
             connection.close()
