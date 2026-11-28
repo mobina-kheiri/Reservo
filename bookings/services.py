@@ -16,6 +16,7 @@ from bookings.exceptions import (
     SlotUnavailableError,
 )
 from bookings.models import Booking, Review
+from bookings.transitions import is_transition_allowed
 from businesses.models import BusinessProfile, TimeSlot
 
 
@@ -51,7 +52,7 @@ def cancel_booking(booking, user):
         time_slot = TimeSlot.objects.select_for_update().get(pk=booking.time_slot_id)
         booking = Booking.objects.select_for_update().get(pk=booking.pk)
         booking.time_slot = time_slot
-        if booking.status != Booking.Status.CONFIRMED:
+        if not is_transition_allowed(booking.status, Booking.Status.CANCELLED):
             raise CancellationNotAllowedError()
         if booking.time_slot.start_time <= timezone.now():
             raise CancellationTooLateError()
@@ -73,7 +74,7 @@ def complete_booking(booking):
         time_slot = TimeSlot.objects.select_for_update().get(pk=booking.time_slot_id)
         booking = Booking.objects.select_for_update().get(pk=booking.pk)
         booking.time_slot = time_slot
-        if booking.status != Booking.Status.CONFIRMED:
+        if not is_transition_allowed(booking.status, Booking.Status.COMPLETED):
             raise CompletionNotAllowedError()
 
         if booking.time_slot.end_time > timezone.now():
