@@ -62,3 +62,34 @@ class CompletionTooEarlyError(BookingError):
 
     code = "completion_too_early"
     message = "A booking can only be completed after its time slot has ended."
+
+
+class ReviewError(Exception):
+    """Base for review business errors, independent of HTTP."""
+
+    code = "review_error"
+    message = "The review operation could not be completed."
+
+    def __init__(self):
+        super().__init__(self.message)
+
+
+class ReviewOwnershipError(ReviewError):
+    """You can only review your own bookings."""
+
+    code = "review_ownership"
+    message = "You can only review your own bookings."
+
+
+class ReviewBookingNotCompletedError(ReviewError):
+    """Only completed bookings can be reviewed."""
+
+    code = "review_booking_not_completed"
+    message = "Only completed bookings can be reviewed."
+
+
+class ReviewAlreadyExistsError(ReviewError):
+    """This booking already has a review."""
+
+    code = "review_already_exists"
+    message = "This booking already has a review."

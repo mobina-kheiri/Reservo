@@ -252,7 +252,12 @@ def test_a_booking_that_is_not_completed_cannot_be_reviewed(
     response = post_review(api_client, customer, booking=booking.id, rating=5)
 
     assert response.status_code == 400
-    assert response.data == ["Only completed bookings can be reviewed."]
+    assert response.data == {
+        "error": {
+            "code": "review_booking_not_completed",
+            "message": "Only completed bookings can be reviewed.",
+        }
+    }
     assert not Review.objects.exists()
 
 
@@ -260,7 +265,12 @@ def test_a_booking_cannot_be_reviewed_twice(api_client, customer, review):
     response = post_review(api_client, customer, booking=review.booking_id, rating=1)
 
     assert response.status_code == 400
-    assert response.data == ["This booking already has a review."]
+    assert response.data == {
+        "error": {
+            "code": "review_already_exists",
+            "message": "This booking already has a review.",
+        }
+    }
     review.refresh_from_db()
     assert review.rating == 4
 

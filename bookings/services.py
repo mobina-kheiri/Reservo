@@ -1,13 +1,15 @@
 from django.db import IntegrityError, transaction
 from django.db.models import Avg
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
 
 from bookings.exceptions import (
     CancellationNotAllowedError,
     CancellationTooLateError,
     CompletionNotAllowedError,
     CompletionTooEarlyError,
+    ReviewAlreadyExistsError,
+    ReviewBookingNotCompletedError,
+    ReviewOwnershipError,
     ServiceInactiveError,
     SlotAlreadyBookedError,
     SlotStartedError,
@@ -105,13 +107,13 @@ def create_review(customer, booking, rating, comment=""):
         )
 
         if booking.customer_id != customer.id:
-            raise ValidationError("You can only review your own bookings.")
+            raise ReviewOwnershipError()
 
         if booking.status != Booking.Status.COMPLETED:
-            raise ValidationError("Only completed bookings can be reviewed.")
+            raise ReviewBookingNotCompletedError()
 
         if Review.objects.filter(booking=booking).exists():
-            raise ValidationError("This booking already has a review.")
+            raise ReviewAlreadyExistsError()
 
         review = Review.objects.create(
             booking=booking,

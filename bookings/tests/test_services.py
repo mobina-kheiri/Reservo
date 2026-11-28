@@ -5,9 +5,11 @@ import pytest
 from django.db import IntegrityError, connection
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
 
 from bookings.exceptions import (
+    ReviewAlreadyExistsError,
+    ReviewBookingNotCompletedError,
+    ReviewOwnershipError,
     ServiceInactiveError,
     SlotAlreadyBookedError,
     SlotStartedError,
@@ -246,30 +248,30 @@ def test_create_review_locks_the_business_before_saving(customer, completed_book
 def test_only_the_customer_of_the_booking_can_review(
     request, business, completed_booking, who
 ):
-    with pytest.raises(ValidationError) as error:
+    with pytest.raises(ReviewOwnershipError) as error:
         create_review(request.getfixturevalue(who), completed_booking, 5)
 
-    assert error.value.detail == ["You can only review your own bookings."]
+    assert str(error.value) == "You can only review your own bookings."
     assert not Review.objects.exists()
     business.refresh_from_db()
     assert business.average_rating is None
 
 
 def test_confirmed_booking_cannot_be_reviewed(customer, booking):
-    with pytest.raises(ValidationError) as error:
+    with pytest.raises(ReviewBookingNotCompletedError) as error:
         create_review(customer, booking, 5)
 
-    assert error.value.detail == ["Only completed bookings can be reviewed."]
+    assert str(error.value) == "Only completed bookings can be reviewed."
     assert not Review.objects.exists()
 
 
 def test_cancelled_booking_cannot_be_reviewed(customer, booking):
     cancel_booking(booking, customer)
 
-    with pytest.raises(ValidationError) as error:
+    with pytest.raises(ReviewBookingNotCompletedError) as error:
         create_review(customer, booking, 5)
 
-    assert error.value.detail == ["Only completed bookings can be reviewed."]
+    assert str(error.value) == "Only completed bookings can be reviewed."
     assert not Review.objects.exists()
 
 
@@ -278,10 +280,10 @@ def test_second_review_gives_a_clean_error_and_changes_nothing(
 ):
     create_review(customer, completed_booking, 5)
 
-    with pytest.raises(ValidationError) as error:
+    with pytest.raises(ReviewAlreadyExistsError) as error:
         create_review(customer, completed_booking, 1)
 
-    assert error.value.detail == ["This booking already has a review."]
+    assert str(error.value) == "This booking already has a review."
     assert Review.objects.get().rating == 5
     business.refresh_from_db()
     assert business.average_rating == Decimal("5.00")
