@@ -18,8 +18,8 @@ from bookings.exceptions import (
 from bookings.models import Booking, Review
 from bookings.repositories import get_booking_for_update
 from bookings.transitions import is_transition_allowed
-from businesses.models import BusinessProfile, TimeSlot
-from businesses.repositories import get_time_slot_for_update
+from businesses.models import TimeSlot
+from businesses.repositories import get_business_for_update, get_time_slot_for_update
 
 
 def book_time_slot(customer, time_slot):
@@ -105,9 +105,7 @@ def update_average_rating(business):
 def create_review(customer, booking, rating, comment=""):
     """Save a review of a completed booking and update the business average."""
     with transaction.atomic():
-        business = BusinessProfile.objects.select_for_update().get(
-            pk=booking.time_slot.service.business_id
-        )
+        business = get_business_for_update(booking.time_slot.service.business_id)
 
         if booking.customer_id != customer.id:
             raise ReviewOwnershipError()
@@ -132,9 +130,7 @@ def create_review(customer, booking, rating, comment=""):
 def update_review(review, rating=None, comment=None):
     """Change a review's rating and/or comment and update the business average."""
     with transaction.atomic():
-        business = BusinessProfile.objects.select_for_update().get(
-            pk=review.booking.time_slot.service.business_id
-        )
+        business = get_business_for_update(review.booking.time_slot.service.business_id)
 
         # We may have waited for the lock: start from what the last edit saved
         review.refresh_from_db(fields=["rating", "comment"])
