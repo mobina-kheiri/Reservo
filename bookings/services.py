@@ -18,13 +18,14 @@ from bookings.exceptions import (
 from bookings.models import Booking, Review
 from bookings.transitions import is_transition_allowed
 from businesses.models import BusinessProfile, TimeSlot
+from businesses.repositories import get_time_slot_for_update
 
 
 def book_time_slot(customer, time_slot):
     """Create a booking and mark its time slot as booked, together."""
     try:
         with transaction.atomic():
-            time_slot = TimeSlot.objects.select_for_update().get(pk=time_slot.pk)
+            time_slot = get_time_slot_for_update(time_slot.pk)
             if time_slot.status != TimeSlot.Status.AVAILABLE:
                 raise SlotUnavailableError()
             if time_slot.start_time <= timezone.now():
@@ -49,7 +50,7 @@ def cancel_booking(booking, user):
     """Cancel a confirmed booking and free its time slot, together."""
     with transaction.atomic():
         # Shared lock order: slot first, then booking. Check freshly read data.
-        time_slot = TimeSlot.objects.select_for_update().get(pk=booking.time_slot_id)
+        time_slot = get_time_slot_for_update(booking.time_slot_id)
         booking = Booking.objects.select_for_update().get(pk=booking.pk)
         booking.time_slot = time_slot
         if not is_transition_allowed(booking.status, Booking.Status.CANCELLED):
@@ -71,7 +72,7 @@ def cancel_booking(booking, user):
 def complete_booking(booking):
     """Complete a confirmed booking after its time slot has ended."""
     with transaction.atomic():
-        time_slot = TimeSlot.objects.select_for_update().get(pk=booking.time_slot_id)
+        time_slot = get_time_slot_for_update(booking.time_slot_id)
         booking = Booking.objects.select_for_update().get(pk=booking.pk)
         booking.time_slot = time_slot
         if not is_transition_allowed(booking.status, Booking.Status.COMPLETED):
