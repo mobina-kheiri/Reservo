@@ -16,6 +16,7 @@ from bookings.exceptions import (
     SlotUnavailableError,
 )
 from bookings.models import Booking, Review
+from bookings.repositories import get_booking_for_update
 from bookings.transitions import is_transition_allowed
 from businesses.models import BusinessProfile, TimeSlot
 from businesses.repositories import get_time_slot_for_update
@@ -51,7 +52,7 @@ def cancel_booking(booking, user):
     with transaction.atomic():
         # Shared lock order: slot first, then booking. Check freshly read data.
         time_slot = get_time_slot_for_update(booking.time_slot_id)
-        booking = Booking.objects.select_for_update().get(pk=booking.pk)
+        booking = get_booking_for_update(booking.pk)
         booking.time_slot = time_slot
         if not is_transition_allowed(booking.status, Booking.Status.CANCELLED):
             raise CancellationNotAllowedError()
@@ -73,7 +74,7 @@ def complete_booking(booking):
     """Complete a confirmed booking after its time slot has ended."""
     with transaction.atomic():
         time_slot = get_time_slot_for_update(booking.time_slot_id)
-        booking = Booking.objects.select_for_update().get(pk=booking.pk)
+        booking = get_booking_for_update(booking.pk)
         booking.time_slot = time_slot
         if not is_transition_allowed(booking.status, Booking.Status.COMPLETED):
             raise CompletionNotAllowedError()
