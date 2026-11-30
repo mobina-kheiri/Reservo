@@ -2,6 +2,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from businesses.models import BusinessProfile, Category, Service, TimeSlot
+from businesses.services import create_time_slot
 
 
 class BusinessProfileSerializer(serializers.ModelSerializer):
@@ -42,6 +43,9 @@ class ServiceSerializer(serializers.ModelSerializer):
 
 
 class TimeSlotSerializer(serializers.ModelSerializer):
+    def create(self, validated_data):
+        return create_time_slot(**validated_data)
+
     class Meta:
         model = TimeSlot
         fields = ["id", "service", "start_time", "end_time", "status"]
@@ -63,6 +67,9 @@ class TimeSlotSerializer(serializers.ModelSerializer):
         return start_time
 
     def validate(self, attrs):
+        if self.instance is None:
+            # Creation rules are enforced by create_time_slot for every caller.
+            return attrs
         if self.instance and self.instance.status == TimeSlot.Status.BOOKED:
             raise serializers.ValidationError("A booked time slot cannot be changed.")
         if "start_time" in attrs:

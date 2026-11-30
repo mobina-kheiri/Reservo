@@ -8,6 +8,20 @@ class TimeSlotError(Exception):
         super().__init__(self.message)
 
 
+class SlotStartNotFutureError(TimeSlotError):
+    """A new or moved slot must start in the future."""
+
+    code = "slot_start_not_future"
+    message = "Start time must be in the future."
+
+
+class SlotOverlapError(TimeSlotError):
+    """The requested time overlaps an existing slot of this service."""
+
+    code = "slot_overlap"
+    message = "This time overlaps another time slot of the same service."
+
+
 class SlotCloseNotAllowedError(TimeSlotError):
     """Only available time slots can be closed."""
 
