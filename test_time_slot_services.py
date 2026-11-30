@@ -52,3 +52,89 @@ def test_creation_allows_touching_boundaries(time_slot, side):
     )
     create_time_slot(time_slot.service, start)
     assert TimeSlot.objects.count() == 2
+
+
+@pytest.mark.parametrize("status", ["available", "closed"])
+def test_update_moves_slot_using_current_duration(time_slot, status):
+    from businesses.services import update_time_slot
+
+    service = time_slot.service
+    service.duration = timedelta(minutes=45)
+    service.save(update_fields=["duration"])
+    TimeSlot.objects.filter(pk=time_slot.pk).update(status=status)
+    start = time_slot.start_time + timedelta(hours=2)
+    updated = update_time_slot(time_slot, start_time=start)
+    updated.refresh_from_db()
+    assert updated.start_time == start
+    assert updated.end_time == start + timedelta(minutes=45)
+    assert updated.status == status
+
+
+def test_omitted_start_retains_snapshot(api_client, owner, time_slot):
+    original = (time_slot.start_time, time_slot.end_time)
+    service = time_slot.service
+    service.duration = timedelta(minutes=45)
+    service.save(update_fields=["duration"])
+    api_client.force_authenticate(owner)
+    response = api_client.patch(
+        f"/api/v1/time-slots/{time_slot.pk}/", {}, format="json"
+    )
+    assert response.status_code == 200
+    time_slot.refresh_from_db()
+    assert (time_slot.start_time, time_slot.end_time) == original
+
+
+def test_update_refuses_stale_available_slot(customer, time_slot):
+    from bookings.services import book_time_slot
+    from businesses.exceptions import BookedSlotUpdateError
+    from businesses.services import update_time_slot
+
+    original = (time_slot.start_time, time_slot.end_time)
+    book_time_slot(customer, time_slot)
+    with pytest.raises(BookedSlotUpdateError):
+        update_time_slot(
+            time_slot, start_time=time_slot.start_time + timedelta(hours=2)
+        )
+    time_slot.refresh_from_db()
+    assert time_slot.status == "booked"
+    assert (time_slot.start_time, time_slot.end_time) == original
+
+
+def test_update_refuses_service_change_directly(time_slot, business):
+    from businesses.exceptions import SlotServiceChangeError
+    from businesses.models import Service
+    from businesses.services import update_time_slot
+
+    other = Service.objects.create(
+        business=business, name="Other", duration=timedelta(minutes=20), price=10
+    )
+    original = time_slot.service_id
+    with pytest.raises(SlotServiceChangeError):
+        update_time_slot(time_slot, service=other)
+    time_slot.refresh_from_db()
+    assert time_slot.service_id == original
+
+
+def test_update_refuses_past_start(time_slot):
+    from businesses.services import update_time_slot
+
+    original = time_slot.start_time
+    with pytest.raises(SlotStartNotFutureError):
+        update_time_slot(time_slot, start_time=timezone.now() - timedelta(seconds=1))
+    time_slot.refresh_from_db()
+    assert time_slot.start_time == original
+
+
+def test_update_refuses_overlap_without_changing_times(time_slot):
+    from businesses.services import update_time_slot
+
+    second = create_time_slot(
+        time_slot.service, time_slot.end_time + timedelta(hours=1)
+    )
+    original = (second.start_time, second.end_time)
+    with pytest.raises(SlotOverlapError):
+        update_time_slot(
+            second, start_time=time_slot.start_time + timedelta(minutes=10)
+        )
+    second.refresh_from_db()
+    assert (second.start_time, second.end_time) == original

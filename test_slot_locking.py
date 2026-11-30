@@ -145,3 +145,52 @@ def test_booking_transition_waits_for_both_rows(
     # A rejected duplicate transition must leave the slot unchanged.
     time_slot.refresh_from_db()
     assert time_slot.status == "booked"
+
+
+def test_edit_waits_for_booking_then_refuses(customer, time_slot):
+    from bookings.services import book_time_slot
+    from businesses.exceptions import BookedSlotUpdateError
+    from businesses.services import update_time_slot
+
+    ready = Event()
+    worker_pid = []
+    original = (time_slot.start_time, time_slot.end_time)
+
+    def worker():
+        try:
+            stale = TimeSlot.objects.get(pk=time_slot.pk)
+            with connection.cursor() as cursor:
+                cursor.execute("SET lock_timeout = '5s'")
+                cursor.execute("SELECT pg_backend_pid()")
+                worker_pid.append(cursor.fetchone()[0])
+            ready.set()
+            with pytest.raises(BookedSlotUpdateError):
+                update_time_slot(
+                    stale, start_time=stale.start_time + timedelta(hours=2)
+                )
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with transaction.atomic():
+            TimeSlot.objects.select_for_update().get(pk=time_slot.pk)
+            future = pool.submit(worker)
+            assert ready.wait(5)
+            deadline = monotonic() + 3
+            while True:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT cardinality(pg_blocking_pids(%s))", [worker_pid[0]]
+                    )
+                    blocked = cursor.fetchone()[0] > 0
+                if blocked or future.done() or monotonic() >= deadline:
+                    break
+                sleep(0.01)
+            assert blocked
+            booking = book_time_slot(customer, time_slot)
+        future.result(timeout=6)
+    booking.refresh_from_db()
+    time_slot.refresh_from_db()
+    assert booking.status == "confirmed"
+    assert time_slot.status == "booked"
+    assert (time_slot.start_time, time_slot.end_time) == original

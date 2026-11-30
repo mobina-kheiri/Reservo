@@ -271,7 +271,12 @@ def test_time_slot_cannot_move_to_another_service(
     )
 
     assert response.status_code == 400
-    assert "service" in response.data["error"]["details"]
+    assert response.data == {
+        "error": {
+            "code": "slot_service_change",
+            "message": "The service of a time slot cannot be changed.",
+        }
+    }
     time_slot.refresh_from_db()
     assert time_slot.service_id != nails.id
 
@@ -318,9 +323,8 @@ def test_owner_cannot_edit_a_booked_time_slot(api_client, owner, booked_time_slo
     assert response.status_code == 400
     assert response.data == {
         "error": {
-            "code": "validation_error",
-            "message": "Invalid input.",
-            "details": {"non_field_errors": ["A booked time slot cannot be changed."]},
+            "code": "booked_slot_update",
+            "message": "A booked time slot cannot be changed.",
         }
     }
     booked_time_slot.refresh_from_db()

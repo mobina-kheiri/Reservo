@@ -15,6 +15,20 @@ class SlotStartNotFutureError(TimeSlotError):
     message = "Start time must be in the future."
 
 
+class BookedSlotUpdateError(TimeSlotError):
+    """A booked time slot cannot be changed."""
+
+    code = "booked_slot_update"
+    message = "A booked time slot cannot be changed."
+
+
+class SlotServiceChangeError(TimeSlotError):
+    """The service of a time slot cannot be changed."""
+
+    code = "slot_service_change"
+    message = "The service of a time slot cannot be changed."
+
+
 class SlotOverlapError(TimeSlotError):
     """The requested time overlaps an existing slot of this service."""
 
