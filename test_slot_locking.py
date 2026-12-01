@@ -203,3 +203,47 @@ def test_slot_change_waits_for_booking_then_refuses(customer, time_slot, operati
     assert booking.status == "confirmed"
     assert time_slot.status == "booked"
     assert (time_slot.start_time, time_slot.end_time) == original
+
+
+def test_booking_waits_for_deletion_then_reports_missing_slot(customer, time_slot):
+    from bookings.models import Booking
+    from bookings.services import book_time_slot
+    from businesses.exceptions import SlotNotFoundError
+    from businesses.services import delete_time_slot
+
+    ready = Event()
+    worker_pid = []
+
+    def worker():
+        try:
+            stale = TimeSlot.objects.get(pk=time_slot.pk)
+            with connection.cursor() as cursor:
+                cursor.execute("SET lock_timeout = '5s'")
+                cursor.execute("SELECT pg_backend_pid()")
+                worker_pid.append(cursor.fetchone()[0])
+            ready.set()
+            with pytest.raises(SlotNotFoundError):
+                book_time_slot(customer, stale)
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with transaction.atomic():
+            TimeSlot.objects.select_for_update().get(pk=time_slot.pk)
+            future = pool.submit(worker)
+            assert ready.wait(5)
+            deadline = monotonic() + 3
+            while True:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT cardinality(pg_blocking_pids(%s))", [worker_pid[0]]
+                    )
+                    blocked = cursor.fetchone()[0] > 0
+                if blocked or future.done() or monotonic() >= deadline:
+                    break
+                sleep(0.01)
+            assert blocked
+            delete_time_slot(time_slot)
+        future.result(timeout=6)
+    assert not TimeSlot.objects.filter(pk=time_slot.pk).exists()
+    assert not Booking.objects.exists()

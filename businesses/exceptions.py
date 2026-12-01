@@ -8,6 +8,13 @@ class TimeSlotError(Exception):
         super().__init__(self.message)
 
 
+class SlotNotFoundError(TimeSlotError):
+    """The requested slot no longer exists."""
+
+    code = "slot_not_found"
+    message = "This time slot does not exist."
+
+
 class SlotStartNotFutureError(TimeSlotError):
     """A new or moved slot must start in the future."""
 

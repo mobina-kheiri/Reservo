@@ -5,7 +5,7 @@ from rest_framework.views import exception_handler as drf_exception_handler
 from rest_framework.views import set_rollback
 
 from bookings.exceptions import BookingError, ReviewError
-from businesses.exceptions import TimeSlotError
+from businesses.exceptions import SlotNotFoundError, TimeSlotError
 
 
 def exception_handler(exc, context):
@@ -13,7 +13,11 @@ def exception_handler(exc, context):
         set_rollback()
         return Response(
             {"error": {"code": exc.code, "message": str(exc)}},
-            status=status.HTTP_400_BAD_REQUEST,
+            status=(
+                status.HTTP_404_NOT_FOUND
+                if isinstance(exc, SlotNotFoundError)
+                else status.HTTP_400_BAD_REQUEST
+            ),
         )
     response = drf_exception_handler(exc, context)
     if response is None:

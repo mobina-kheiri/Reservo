@@ -221,3 +221,25 @@ def test_cannot_book_a_closed_time_slot(api_client, customer, closed_time_slot):
         }
     }
     assert not Booking.objects.exists()
+
+
+def test_slot_deleted_after_validation_returns_404(
+    api_client, customer, time_slot, monkeypatch
+):
+    from bookings.serializers import BookingSerializer
+    from businesses.services import delete_time_slot
+
+    original_create = BookingSerializer.create
+
+    def create_after_deletion(self, validated_data):
+        delete_time_slot(time_slot)
+        return original_create(self, validated_data)
+
+    monkeypatch.setattr(BookingSerializer, "create", create_after_deletion)
+    api_client.force_authenticate(customer)
+    response = api_client.post(BOOKINGS_URL, {"time_slot": time_slot.pk}, format="json")
+    assert response.status_code == 404
+    assert response.json() == {
+        "error": {"code": "slot_not_found", "message": "This time slot does not exist."}
+    }
+    assert not Booking.objects.exists()

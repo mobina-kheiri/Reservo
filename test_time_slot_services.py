@@ -196,3 +196,29 @@ def test_delete_rolls_back_unexpected_failure(time_slot, monkeypatch):
     with pytest.raises(RuntimeError, match="unexpected failure"):
         delete_time_slot(time_slot)
     assert TimeSlot.objects.filter(pk=slot_id).exists()
+
+
+@pytest.mark.parametrize("operation", ["book", "edit", "delete", "close", "reopen"])
+def test_deleted_slot_raises_plain_not_found_error(customer, time_slot, operation):
+    from bookings.models import Booking
+    from bookings.services import book_time_slot
+    from businesses.exceptions import SlotNotFoundError
+    from businesses.services import (
+        close_time_slot,
+        delete_time_slot,
+        reopen_time_slot,
+        update_time_slot,
+    )
+
+    TimeSlot.objects.filter(pk=time_slot.pk).delete()
+    operations = {
+        "book": lambda: book_time_slot(customer, time_slot),
+        "edit": lambda: update_time_slot(time_slot, start_time=time_slot.start_time),
+        "delete": lambda: delete_time_slot(time_slot),
+        "close": lambda: close_time_slot(time_slot),
+        "reopen": lambda: reopen_time_slot(time_slot),
+    }
+    with pytest.raises(SlotNotFoundError) as error:
+        operations[operation]()
+    assert isinstance(error.value.__cause__, TimeSlot.DoesNotExist)
+    assert not Booking.objects.exists()

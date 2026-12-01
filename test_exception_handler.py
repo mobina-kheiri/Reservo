@@ -156,3 +156,13 @@ def test_unexpected_api_failure_is_generic(client, settings, monkeypatch):
         "error": {"code": "server_error", "message": "An unexpected error occurred."}
     }
     assert b"private database details" not in response.content
+
+
+def test_missing_slot_business_error_returns_404():
+    from businesses.exceptions import SlotNotFoundError
+
+    response = exception_handler(SlotNotFoundError(), {})
+    assert response.status_code == 404
+    assert response.data == {
+        "error": {"code": "slot_not_found", "message": "This time slot does not exist."}
+    }
