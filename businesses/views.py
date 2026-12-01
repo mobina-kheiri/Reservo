@@ -1,4 +1,4 @@
-from django.db.models import ProtectedError, Q
+from django.db.models import Q
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets
 from rest_framework.decorators import action
@@ -6,7 +6,6 @@ from rest_framework.filters import SearchFilter
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from businesses.exceptions import BookedSlotDeletionError, SlotHistoryDeletionError
 from businesses.filters import BusinessProfileFilter, ServiceFilter, TimeSlotFilter
 from businesses.mixins import OwnerWritePermissionMixin
 from businesses.models import BusinessProfile, Category, Service, TimeSlot
@@ -16,7 +15,7 @@ from businesses.serializers import (
     ServiceSerializer,
     TimeSlotSerializer,
 )
-from businesses.services import close_time_slot, reopen_time_slot
+from businesses.services import close_time_slot, delete_time_slot, reopen_time_slot
 
 
 class BusinessProfileViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
@@ -87,12 +86,7 @@ class TimeSlotViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
         return queryset
 
     def perform_destroy(self, instance):
-        if instance.status == TimeSlot.Status.BOOKED:
-            raise BookedSlotDeletionError()
-        try:
-            instance.delete()
-        except ProtectedError as exc:
-            raise SlotHistoryDeletionError() from exc
+        delete_time_slot(instance)
 
     @action(detail=True, methods=["post"])
     def close(self, request, pk=None):

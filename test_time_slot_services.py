@@ -138,3 +138,61 @@ def test_update_refuses_overlap_without_changing_times(time_slot):
         )
     second.refresh_from_db()
     assert (second.start_time, second.end_time) == original
+
+
+@pytest.mark.parametrize("status", ["available", "closed"])
+def test_delete_unbooked_slot_without_history(time_slot, status):
+    from businesses.services import delete_time_slot
+
+    TimeSlot.objects.filter(pk=time_slot.pk).update(status=status)
+    slot_id = time_slot.pk
+    delete_time_slot(time_slot)
+    assert not TimeSlot.objects.filter(pk=slot_id).exists()
+
+
+def test_delete_refuses_freshly_booked_slot(customer, time_slot):
+    from bookings.services import book_time_slot
+    from businesses.exceptions import BookedSlotDeletionError
+    from businesses.services import delete_time_slot
+
+    booking = book_time_slot(customer, time_slot)
+    # The caller still holds its old available object.
+    with pytest.raises(BookedSlotDeletionError):
+        delete_time_slot(time_slot)
+    booking.refresh_from_db()
+    assert booking.status == "confirmed"
+    time_slot.refresh_from_db()
+    assert time_slot.status == "booked"
+
+
+def test_delete_preserves_cancelled_booking_history(customer, time_slot):
+    from django.db.models import ProtectedError
+
+    from bookings.services import book_time_slot, cancel_booking
+    from businesses.exceptions import SlotHistoryDeletionError
+    from businesses.services import delete_time_slot
+
+    booking = book_time_slot(customer, time_slot)
+    cancel_booking(booking, customer)
+    with pytest.raises(SlotHistoryDeletionError) as error:
+        delete_time_slot(time_slot)
+    assert isinstance(error.value.__cause__, ProtectedError)
+    booking.refresh_from_db()
+    assert booking.status == "cancelled"
+    assert TimeSlot.objects.filter(pk=time_slot.pk).exists()
+
+
+def test_delete_rolls_back_unexpected_failure(time_slot, monkeypatch):
+    from businesses.services import delete_time_slot
+
+    original_delete = TimeSlot.delete
+    slot_id = time_slot.pk
+
+    def broken_delete(self, *args, **kwargs):
+        original_delete(self, *args, **kwargs)
+        raise RuntimeError("unexpected failure")
+
+    monkeypatch.setattr(TimeSlot, "delete", broken_delete)
+    with pytest.raises(RuntimeError, match="unexpected failure"):
+        delete_time_slot(time_slot)
+    assert TimeSlot.objects.filter(pk=slot_id).exists()

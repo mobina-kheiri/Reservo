@@ -1,9 +1,12 @@
 from django.db import transaction
+from django.db.models import ProtectedError
 from django.utils import timezone
 
 from businesses.exceptions import (
+    BookedSlotDeletionError,
     BookedSlotUpdateError,
     SlotCloseNotAllowedError,
+    SlotHistoryDeletionError,
     SlotOverlapError,
     SlotReopenNotAllowedError,
     SlotServiceChangeError,
@@ -55,6 +58,18 @@ def update_time_slot(time_slot, *, service=None, start_time=None):
             time_slot.end_time = end_time
             time_slot.save(update_fields=["start_time", "end_time"])
     return time_slot
+
+
+def delete_time_slot(time_slot):
+    """Delete an unbooked slot without history, checking a freshly locked row."""
+    with transaction.atomic():
+        time_slot = get_time_slot_for_update(time_slot.pk)
+        if time_slot.status == TimeSlot.Status.BOOKED:
+            raise BookedSlotDeletionError()
+        try:
+            time_slot.delete()
+        except ProtectedError as exc:
+            raise SlotHistoryDeletionError() from exc
 
 
 def close_time_slot(time_slot):

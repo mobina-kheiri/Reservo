@@ -147,10 +147,11 @@ def test_booking_transition_waits_for_both_rows(
     assert time_slot.status == "booked"
 
 
-def test_edit_waits_for_booking_then_refuses(customer, time_slot):
+@pytest.mark.parametrize("operation", ["edit", "delete"])
+def test_slot_change_waits_for_booking_then_refuses(customer, time_slot, operation):
     from bookings.services import book_time_slot
-    from businesses.exceptions import BookedSlotUpdateError
-    from businesses.services import update_time_slot
+    from businesses.exceptions import BookedSlotDeletionError, BookedSlotUpdateError
+    from businesses.services import delete_time_slot, update_time_slot
 
     ready = Event()
     worker_pid = []
@@ -164,10 +165,18 @@ def test_edit_waits_for_booking_then_refuses(customer, time_slot):
                 cursor.execute("SELECT pg_backend_pid()")
                 worker_pid.append(cursor.fetchone()[0])
             ready.set()
-            with pytest.raises(BookedSlotUpdateError):
-                update_time_slot(
-                    stale, start_time=stale.start_time + timedelta(hours=2)
-                )
+            expected = (
+                BookedSlotUpdateError
+                if operation == "edit"
+                else BookedSlotDeletionError
+            )
+            with pytest.raises(expected):
+                if operation == "edit":
+                    update_time_slot(
+                        stale, start_time=stale.start_time + timedelta(hours=2)
+                    )
+                else:
+                    delete_time_slot(stale)
         finally:
             connection.close()
 
