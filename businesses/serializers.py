@@ -2,7 +2,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from businesses.models import BusinessProfile, Category, Service, TimeSlot
-from businesses.services import create_time_slot, update_time_slot
+from businesses.services import create_time_slot, update_service, update_time_slot
 
 
 class BusinessProfileSerializer(serializers.ModelSerializer):
@@ -23,6 +23,9 @@ class CategorySerializer(serializers.ModelSerializer):
 
 
 class ServiceSerializer(serializers.ModelSerializer):
+    def update(self, instance, validated_data):
+        return update_service(instance, **validated_data)
+
     class Meta:
         model = Service
         fields = [

@@ -19,7 +19,11 @@ from bookings.models import Booking, Review
 from bookings.repositories import get_booking_for_update
 from bookings.transitions import is_transition_allowed
 from businesses.models import TimeSlot
-from businesses.repositories import get_business_for_update, get_time_slot_for_update
+from businesses.repositories import (
+    get_business_for_update,
+    get_service_for_update,
+    get_time_slot_for_update,
+)
 
 
 def book_time_slot(customer, time_slot):
@@ -27,6 +31,9 @@ def book_time_slot(customer, time_slot):
     try:
         with transaction.atomic():
             time_slot = get_time_slot_for_update(time_slot.pk)
+            # Slot first, service second; recheck time after any lock wait.
+            service = get_service_for_update(time_slot.service_id)
+            time_slot.service = service
             if time_slot.status != TimeSlot.Status.AVAILABLE:
                 raise SlotUnavailableError()
             if time_slot.start_time <= timezone.now():

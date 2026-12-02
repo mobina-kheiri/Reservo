@@ -13,7 +13,18 @@ from businesses.exceptions import (
     SlotStartNotFutureError,
 )
 from businesses.models import TimeSlot
-from businesses.repositories import get_time_slot_for_update
+from businesses.repositories import get_service_for_update, get_time_slot_for_update
+
+
+def update_service(service, **changes):
+    """Save submitted service fields without overwriting newer values."""
+    with transaction.atomic():
+        service = get_service_for_update(service.pk)
+        for field, value in changes.items():
+            setattr(service, field, value)
+        if changes:
+            service.save(update_fields=list(changes))
+    return service
 
 
 def create_time_slot(service, start_time):
