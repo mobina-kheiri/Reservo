@@ -2,10 +2,12 @@ from django.contrib import admin, messages
 from django.db import router, transaction
 from django.http import HttpResponseRedirect
 
-from businesses.exceptions import TimeSlotError
+from businesses.exceptions import ParentDeletionError, TimeSlotError
 from businesses.models import BusinessProfile, Category, Service, TimeSlot
 from businesses.services import (
     create_time_slot,
+    delete_business,
+    delete_service,
     delete_time_slot,
     update_service,
     update_time_slot,
@@ -20,15 +22,46 @@ class CategoryAdmin(admin.ModelAdmin):
     prepopulated_fields = {"slug": ("name",)}
 
 
+class ParentDeletionAdminMixin:
+    """Route single and selected parent deletions through the same rules."""
+
+    def delete_model(self, request, obj):
+        self.delete_parent(obj)
+
+    def delete_queryset(self, request, queryset):
+        with transaction.atomic(using=router.db_for_write(self.model)):
+            for obj in queryset.order_by("pk"):
+                self.delete_parent(obj)
+
+    def delete_view(self, request, object_id, extra_context=None):
+        try:
+            return super().delete_view(request, object_id, extra_context)
+        except ParentDeletionError as error:
+            self.message_user(request, str(error), level=messages.ERROR)
+            return HttpResponseRedirect(request.path)
+
+    def response_action(self, request, queryset, *args, **kwargs):
+        try:
+            with transaction.atomic(using=router.db_for_write(self.model)):
+                return super().response_action(request, queryset, *args, **kwargs)
+        except ParentDeletionError as error:
+            self.message_user(request, str(error), level=messages.ERROR)
+            return HttpResponseRedirect(request.path)
+
+
 @admin.register(BusinessProfile)
-class BusinessProfileAdmin(admin.ModelAdmin):
+class BusinessProfileAdmin(ParentDeletionAdminMixin, admin.ModelAdmin):
+    delete_parent = staticmethod(delete_business)
+
     list_display = ("name", "owner", "category", "city", "average_rating")
     list_filter = ("category", "city")
     search_fields = ("name", "city", "owner__email")
 
 
 @admin.register(Service)
-class ServiceAdmin(admin.ModelAdmin):
+class ServiceAdmin(ParentDeletionAdminMixin, admin.ModelAdmin):
+    delete_parent = staticmethod(delete_service)
+
     list_display = ("name", "business", "duration", "price", "is_active")
     list_filter = ("is_active",)
     search_fields = ("name", "business__name")

@@ -5,6 +5,8 @@ from django.utils import timezone
 from businesses.exceptions import (
     BookedSlotDeletionError,
     BookedSlotUpdateError,
+    BusinessDeletionError,
+    ServiceDeletionError,
     SlotCloseNotAllowedError,
     SlotHistoryDeletionError,
     SlotOverlapError,
@@ -12,7 +14,7 @@ from businesses.exceptions import (
     SlotServiceChangeError,
     SlotStartNotFutureError,
 )
-from businesses.models import TimeSlot
+from businesses.models import BusinessProfile, Service, TimeSlot
 from businesses.repositories import get_service_for_update, get_time_slot_for_update
 
 
@@ -107,3 +109,27 @@ def reopen_time_slot(time_slot):
         time_slot.save(update_fields=["status"])
 
     return time_slot
+
+
+def delete_service(service):
+    """Delete slots through their service; roll back the tree on any refusal."""
+    try:
+        with transaction.atomic():
+            service = Service.objects.get(pk=service.pk)
+            for slot in service.time_slots.order_by("pk"):
+                delete_time_slot(slot)
+            service.delete()
+    except (BookedSlotDeletionError, SlotHistoryDeletionError, ProtectedError) as exc:
+        raise ServiceDeletionError() from exc
+
+
+def delete_business(business):
+    """Delete child services atomically, retaining any protected history."""
+    try:
+        with transaction.atomic():
+            business = BusinessProfile.objects.get(pk=business.pk)
+            for service in business.services.order_by("pk"):
+                delete_service(service)
+            business.delete()
+    except (ServiceDeletionError, ProtectedError) as exc:
+        raise BusinessDeletionError() from exc

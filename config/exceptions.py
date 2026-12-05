@@ -5,11 +5,11 @@ from rest_framework.views import exception_handler as drf_exception_handler
 from rest_framework.views import set_rollback
 
 from bookings.exceptions import BookingError, ReviewError
-from businesses.exceptions import SlotNotFoundError, TimeSlotError
+from businesses.exceptions import ParentDeletionError, SlotNotFoundError, TimeSlotError
 
 
 def exception_handler(exc, context):
-    if isinstance(exc, (BookingError, ReviewError, TimeSlotError)):
+    if isinstance(exc, (BookingError, ReviewError, TimeSlotError, ParentDeletionError)):
         set_rollback()
         return Response(
             {"error": {"code": exc.code, "message": str(exc)}},

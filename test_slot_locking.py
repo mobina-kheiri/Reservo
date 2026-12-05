@@ -147,11 +147,23 @@ def test_booking_transition_waits_for_both_rows(
     assert time_slot.status == "booked"
 
 
-@pytest.mark.parametrize("operation", ["edit", "delete"])
+@pytest.mark.parametrize(
+    "operation", ["edit", "delete", "service_delete", "business_delete"]
+)
 def test_slot_change_waits_for_booking_then_refuses(customer, time_slot, operation):
     from bookings.services import book_time_slot
-    from businesses.exceptions import BookedSlotDeletionError, BookedSlotUpdateError
-    from businesses.services import delete_time_slot, update_time_slot
+    from businesses.exceptions import (
+        BookedSlotDeletionError,
+        BookedSlotUpdateError,
+        BusinessDeletionError,
+        ServiceDeletionError,
+    )
+    from businesses.services import (
+        delete_business,
+        delete_service,
+        delete_time_slot,
+        update_time_slot,
+    )
 
     ready = Event()
     worker_pid = []
@@ -165,18 +177,23 @@ def test_slot_change_waits_for_booking_then_refuses(customer, time_slot, operati
                 cursor.execute("SELECT pg_backend_pid()")
                 worker_pid.append(cursor.fetchone()[0])
             ready.set()
-            expected = (
-                BookedSlotUpdateError
-                if operation == "edit"
-                else BookedSlotDeletionError
-            )
+            expected = {
+                "edit": BookedSlotUpdateError,
+                "delete": BookedSlotDeletionError,
+                "service_delete": ServiceDeletionError,
+                "business_delete": BusinessDeletionError,
+            }[operation]
             with pytest.raises(expected):
                 if operation == "edit":
                     update_time_slot(
                         stale, start_time=stale.start_time + timedelta(hours=2)
                     )
-                else:
+                elif operation == "delete":
                     delete_time_slot(stale)
+                elif operation == "service_delete":
+                    delete_service(stale.service)
+                else:
+                    delete_business(stale.service.business)
         finally:
             connection.close()
 

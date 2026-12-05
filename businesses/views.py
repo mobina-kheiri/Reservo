@@ -15,7 +15,13 @@ from businesses.serializers import (
     ServiceSerializer,
     TimeSlotSerializer,
 )
-from businesses.services import close_time_slot, delete_time_slot, reopen_time_slot
+from businesses.services import (
+    close_time_slot,
+    delete_business,
+    delete_service,
+    delete_time_slot,
+    reopen_time_slot,
+)
 
 
 class BusinessProfileViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
@@ -26,6 +32,9 @@ class BusinessProfileViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
     filterset_class = BusinessProfileFilter
     # ?search=: every word must appear in the name or the description
     search_fields = ["name", "description"]
+
+    def perform_destroy(self, instance):
+        delete_business(instance)
 
     def perform_create(self, serializer):
         serializer.save(owner=self.request.user)
@@ -39,6 +48,9 @@ class CategoryViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class ServiceViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
+    def perform_destroy(self, instance):
+        delete_service(instance)
+
     queryset = Service.objects.select_related("business")
     serializer_class = ServiceSerializer
     filter_backends = [DjangoFilterBackend]

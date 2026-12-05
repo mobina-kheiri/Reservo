@@ -69,3 +69,23 @@ class SlotHistoryDeletionError(TimeSlotError):
 
     code = "slot_history_deletion"
     message = "This time slot has booking history and cannot be deleted."
+
+
+class ParentDeletionError(Exception):
+    """A business or service cannot be deleted without losing protected data."""
+
+    code = "parent_deletion_not_allowed"
+    message = "This record cannot be deleted."
+
+    def __init__(self):
+        super().__init__(self.message)
+
+
+class ServiceDeletionError(ParentDeletionError):
+    code = "service_deletion_not_allowed"
+    message = "A service with booked slots or booking history cannot be deleted."
+
+
+class BusinessDeletionError(ParentDeletionError):
+    code = "business_deletion_not_allowed"
+    message = "A business with booked slots or booking history cannot be deleted."
