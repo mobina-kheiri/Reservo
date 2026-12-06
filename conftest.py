@@ -1,5 +1,4 @@
 from datetime import timedelta
-from decimal import Decimal
 
 import pytest
 from django.utils import timezone
@@ -69,7 +68,7 @@ def service(business):
         business=business,
         name="Haircut",
         duration=timedelta(minutes=30),
-        price=Decimal("20.00"),
+        price=20,
     )
 
 

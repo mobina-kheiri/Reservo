@@ -1,5 +1,4 @@
 from datetime import timedelta
-from decimal import Decimal
 
 import pytest
 from django.utils import timezone
@@ -129,14 +128,14 @@ def test_only_the_owner_can_edit_a_service(
 
     response = api_client.patch(
         f"{SERVICES_URL}{service.id}/",
-        {"price": "30.00"},
+        {"price": 30},
         format="json",
     )
 
     assert response.status_code == expected_status
 
     service.refresh_from_db()
-    assert service.price == Decimal("20.00")
+    assert service.price == 20
 
 
 def test_other_owner_cannot_create_service_for_another_business(
@@ -154,7 +153,7 @@ def test_other_owner_cannot_create_service_for_another_business(
             "business": business.id,
             "name": "New Service",
             "duration": "00:30:00",
-            "price": "100.00",
+            "price": 100,
         },
         format="json",
     )
@@ -262,7 +261,7 @@ def test_time_slot_cannot_move_to_another_service(
         business=business,
         name="Nails",
         duration=timedelta(minutes=45),
-        price=Decimal("15.00"),
+        price=15,
     )
     api_client.force_authenticate(owner)
 
@@ -496,7 +495,7 @@ def test_services_can_be_filtered_by_business(api_client, service, other_owner):
         business=other_business,
         name="Shave",
         duration=timedelta(minutes=15),
-        price=Decimal("10.00"),
+        price=10,
     )
 
     response = api_client.get(SERVICES_URL, {"business": service.business_id})
@@ -510,7 +509,7 @@ def test_time_slots_can_be_filtered_by_service(api_client, time_slot):
         business=time_slot.service.business,
         name="Colour",
         duration=timedelta(minutes=60),
-        price=Decimal("50.00"),
+        price=50,
     )
     TimeSlot.objects.create(
         service=other_service,

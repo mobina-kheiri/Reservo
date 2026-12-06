@@ -20,7 +20,7 @@ class TimeSlotOverlapTests(APITestCase):
             business=business,
             name="Haircut",
             duration=timedelta(minutes=30),
-            price="20.00",
+            price=20,
         )
         # 10:00 UTC, three days from now: always in the future
         self.ten = (timezone.now() + timedelta(days=3)).replace(
@@ -87,7 +87,7 @@ class TimeSlotOverlapTests(APITestCase):
             business=self.service.business,
             name="Nails",
             duration=timedelta(minutes=30),
-            price="15.00",
+            price=15,
         )
 
         response = self.create_slot(self.ten, service=other_service)

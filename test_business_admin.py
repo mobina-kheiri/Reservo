@@ -90,7 +90,7 @@ def test_service_admin_can_still_create_service(staff_client, business):
             "business": business.pk,
             "name": "New service",
             "duration": "00:20:00",
-            "price": "15.00",
+            "price": 15,
             "is_active": "on",
             "_save": "Save",
         },

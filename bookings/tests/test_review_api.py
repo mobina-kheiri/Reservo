@@ -120,14 +120,14 @@ def test_reviews_can_be_filtered_by_business(
         business=other_business,
         name="Shave",
         duration=timedelta(minutes=15),
-        price=Decimal("10.00"),
+        price=10,
     )
     # Two services on purpose: a filter on one service's id cannot return both
     second_service = Service.objects.create(
         business=service.business,
         name="Colour",
         duration=timedelta(minutes=60),
-        price=Decimal("50.00"),
+        price=50,
     )
     older = add_review(customer, service, days_ago=3)
     newer = add_review(customer, second_service, days_ago=2)
