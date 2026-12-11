@@ -47,6 +47,8 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "rest_framework",
     "django_filters",
+    "drf_spectacular",
+    "drf_spectacular_sidecar",
     "accounts",
     "businesses",
     "bookings",
@@ -55,6 +57,7 @@ INSTALLED_APPS = [
 AUTH_USER_MODEL = "accounts.User"
 
 REST_FRAMEWORK = {
+    "DEFAULT_SCHEMA_CLASS": "config.schema.ReservoAutoSchema",
     "EXCEPTION_HANDLER": "config.exceptions.exception_handler",
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 20,
@@ -64,6 +67,32 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Reservo API",
+    "DESCRIPTION": (
+        "Reservo lets customers discover services, book time slots, and review "
+        "completed bookings. Business owners manage their businesses, services, "
+        "and time slots.\n\n"
+        "**Getting started:** register, then use the login endpoint with your email "
+        "and password. Copy the access token into the **Authorize** dialog. "
+        "Access tokens expire after 15 minutes; use the refresh endpoint to obtain "
+        "a new one.\n\n"
+        "List endpoints use page-number pagination (20 items per page). "
+        "Prices are in whole toman. Times are ISO 8601 date-times; include a "
+        "timezone offset. API errors use an `error` object containing `code`, "
+        "`message`, and sometimes `details`."
+    ),
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "COMPONENT_SPLIT_REQUEST": True,
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
+    "SWAGGER_UI_SETTINGS": {
+        "persistAuthorization": True,
+        "displayRequestDuration": True,
+    },
 }
 
 SIMPLE_JWT = {

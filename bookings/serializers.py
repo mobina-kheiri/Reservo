@@ -63,7 +63,7 @@ class BookingSerializer(serializers.ModelSerializer):
         customer = self.context["request"].user
         return book_time_slot(customer, validated_data["time_slot"])
 
-    def get_cancelled_by(self, obj):
+    def get_cancelled_by(self, obj) -> str | None:
         if obj.cancelled_by_id is None:
             return None
         if obj.cancelled_by_id == obj.customer_id:
@@ -102,7 +102,7 @@ class ReviewSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
-    def get_reviewer(self, obj):
+    def get_reviewer(self, obj) -> str:
         # first_name is optional at register. Never fall back to username or email
         return obj.booking.customer.first_name or "Anonymous"
 

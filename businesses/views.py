@@ -1,5 +1,6 @@
 from django.db.models import Q
 from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.utils import OpenApiExample, extend_schema, extend_schema_view
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.filters import SearchFilter
@@ -24,6 +25,46 @@ from businesses.services import (
 )
 
 
+@extend_schema_view(
+    list=extend_schema(
+        tags=["Businesses"],
+        summary="List businesses",
+        description="Public. Filter by category slug or city, or search names and descriptions.",
+    ),
+    retrieve=extend_schema(tags=["Businesses"], summary="Get a business"),
+    create=extend_schema(
+        tags=["Businesses"],
+        summary="Create a business",
+        description="Business owners only. The logged-in user becomes the owner.",
+        examples=[
+            OpenApiExample(
+                "Business",
+                value={
+                    "name": "Example Studio",
+                    "description": "Appointments by reservation",
+                    "city": "Tehran",
+                    "category": "beauty-grooming",
+                },
+                request_only=True,
+            )
+        ],
+    ),
+    update=extend_schema(
+        tags=["Businesses"],
+        summary="Replace a business",
+        description="Only its owner can edit it.",
+    ),
+    partial_update=extend_schema(
+        tags=["Businesses"],
+        summary="Edit a business",
+        description="Only its owner can edit it.",
+    ),
+    destroy=extend_schema(
+        tags=["Businesses"],
+        summary="Delete a business",
+        description="Only its owner can delete it. Businesses with protected booking history cannot be deleted.",
+    ),
+)
 class BusinessProfileViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
     queryset = BusinessProfile.objects.select_related("category")
     serializer_class = BusinessProfileSerializer
@@ -40,6 +81,14 @@ class BusinessProfileViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
         serializer.save(owner=self.request.user)
 
 
+@extend_schema_view(
+    list=extend_schema(
+        tags=["Categories"],
+        summary="List active categories",
+        description="Public. Categories are managed by the platform.",
+    ),
+    retrieve=extend_schema(tags=["Categories"], summary="Get a category by slug"),
+)
 class CategoryViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Category.objects.filter(is_active=True)
     serializer_class = CategorySerializer
@@ -47,6 +96,48 @@ class CategoryViewSet(viewsets.ReadOnlyModelViewSet):
     lookup_field = "slug"
 
 
+@extend_schema_view(
+    list=extend_schema(
+        tags=["Services"],
+        summary="List services",
+        description="Public users see active services; owners can also see their own inactive services. Filter by business ID.",
+    ),
+    retrieve=extend_schema(tags=["Services"], summary="Get a service"),
+    create=extend_schema(
+        tags=["Services"],
+        summary="Create a service",
+        description="Business owners can create services for their own businesses. Price is in whole toman.",
+        examples=[
+            OpenApiExample(
+                "Service",
+                value={
+                    "business": 1,
+                    "name": "Consultation",
+                    "description": "Initial appointment",
+                    "duration": "00:30:00",
+                    "price": 150000,
+                    "is_active": True,
+                },
+                request_only=True,
+            )
+        ],
+    ),
+    update=extend_schema(
+        tags=["Services"],
+        summary="Replace a service",
+        description="Only its owner can edit it.",
+    ),
+    partial_update=extend_schema(
+        tags=["Services"],
+        summary="Edit a service",
+        description="Only its owner can edit it.",
+    ),
+    destroy=extend_schema(
+        tags=["Services"],
+        summary="Delete a service",
+        description="Only its owner can delete it. Services with protected booking history cannot be deleted.",
+    ),
+)
 class ServiceViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
     def perform_destroy(self, instance):
         delete_service(instance)
@@ -66,6 +157,53 @@ class ServiceViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
         return queryset.filter(is_active=True)
 
 
+@extend_schema_view(
+    list=extend_schema(
+        tags=["Time slots"],
+        summary="List time slots",
+        description="Public users see available and booked slots of active services. Owners can also see their own closed slots. Filter by service ID.",
+    ),
+    retrieve=extend_schema(tags=["Time slots"], summary="Get a time slot"),
+    create=extend_schema(
+        tags=["Time slots"],
+        summary="Create a time slot",
+        description="Business owners can create future slots for their own services. The end time comes from the service duration.",
+        examples=[
+            OpenApiExample(
+                "Time slot",
+                value={"service": 1, "start_time": "2030-01-15T10:00:00Z"},
+                request_only=True,
+            )
+        ],
+    ),
+    update=extend_schema(
+        tags=["Time slots"],
+        summary="Replace a time slot",
+        description="Only its owner can edit an unbooked slot. Its service cannot be changed.",
+    ),
+    partial_update=extend_schema(
+        tags=["Time slots"],
+        summary="Edit a time slot",
+        description="Only its owner can edit an unbooked slot. Its service cannot be changed.",
+    ),
+    destroy=extend_schema(
+        tags=["Time slots"],
+        summary="Delete a time slot",
+        description="Only its owner can delete a slot without booking history.",
+    ),
+    close=extend_schema(
+        tags=["Time slots"],
+        summary="Close a time slot",
+        description="The owner can close an available slot.",
+        request=None,
+    ),
+    reopen=extend_schema(
+        tags=["Time slots"],
+        summary="Reopen a time slot",
+        description="The owner can reopen a closed slot.",
+        request=None,
+    ),
+)
 class TimeSlotViewSet(OwnerWritePermissionMixin, viewsets.ModelViewSet):
     queryset = TimeSlot.objects.select_related("service__business")
     serializer_class = TimeSlotSerializer

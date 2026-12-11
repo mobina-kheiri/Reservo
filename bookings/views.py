@@ -1,5 +1,6 @@
 from django.db.models import Q
 from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.utils import OpenApiExample, extend_schema, extend_schema_view
 from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -13,6 +14,36 @@ from bookings.services import cancel_booking, complete_booking
 from businesses.permissions import IsOwner
 
 
+@extend_schema_view(
+    list=extend_schema(
+        tags=["Bookings"],
+        summary="List your bookings",
+        description="Customers see their own bookings. Business owners see bookings for their businesses.",
+    ),
+    retrieve=extend_schema(
+        tags=["Bookings"],
+        summary="Get a booking",
+        description="Only the customer or the business owner can see a booking.",
+    ),
+    create=extend_schema(
+        tags=["Bookings"],
+        summary="Book a time slot",
+        description="Customers only. Provide an available future time slot belonging to an active service.",
+        examples=[OpenApiExample("Booking", value={"time_slot": 1}, request_only=True)],
+    ),
+    cancel=extend_schema(
+        tags=["Bookings"],
+        summary="Cancel a booking",
+        description="The customer or business owner can cancel a confirmed booking before the slot starts. The slot becomes available again.",
+        request=None,
+    ),
+    complete=extend_schema(
+        tags=["Bookings"],
+        summary="Complete a booking",
+        description="The business owner can complete a confirmed booking after the slot ends.",
+        request=None,
+    ),
+)
 class BookingViewSet(
     mixins.CreateModelMixin,
     mixins.ListModelMixin,
@@ -20,6 +51,7 @@ class BookingViewSet(
     viewsets.GenericViewSet,
 ):
     serializer_class = BookingSerializer
+    queryset = Booking.objects.none()
 
     def get_permissions(self):
         if self.action == "create":
@@ -55,6 +87,35 @@ class BookingViewSet(
         return Response(self.get_serializer(booking).data)
 
 
+@extend_schema_view(
+    list=extend_schema(
+        tags=["Reviews"],
+        summary="List reviews",
+        description="Public. Filter by business ID with `business`.",
+    ),
+    retrieve=extend_schema(
+        tags=["Reviews"],
+        summary="Get a review",
+        description="Public. Only the reviewer's first name is shown.",
+    ),
+    create=extend_schema(
+        tags=["Reviews"],
+        summary="Review a completed booking",
+        description="Customers can create one review for each of their completed bookings.",
+        examples=[
+            OpenApiExample(
+                "Review",
+                value={"booking": 1, "rating": 5, "comment": "Great service."},
+                request_only=True,
+            )
+        ],
+    ),
+    partial_update=extend_schema(
+        tags=["Reviews"],
+        summary="Edit a review",
+        description="Only the review author can edit its rating or comment. The booking cannot be changed.",
+    ),
+)
 class ReviewViewSet(
     mixins.CreateModelMixin,
     mixins.UpdateModelMixin,
