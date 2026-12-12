@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
 from accounts.models import User
+from accounts.services import create_wallet_for_user
 
 
 class UserAdmin(BaseUserAdmin):
@@ -10,6 +11,11 @@ class UserAdmin(BaseUserAdmin):
     list_filter = ("role", "is_staff", "is_superuser", "is_active")
     ordering = ("email",)
     search_fields = ("email", "username", "first_name", "last_name")
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if not change:
+            create_wallet_for_user(obj)
 
     fieldsets = (
         (None, {"fields": ("email", "username", "password")}),

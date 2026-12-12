@@ -1,7 +1,9 @@
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 from django.contrib.auth.models import AnonymousUser
+from django.urls import reverse
 
 from accounts.models import User
 from accounts.permissions import IsCustomer
@@ -32,6 +34,90 @@ def test_register_creates_user_with_hashed_password(api_client, register_data):
     user = User.objects.get(email="sara@example.com")
     assert user.password != PASSWORD
     assert user.check_password(PASSWORD)
+    assert user.wallet.balance == 0
+
+
+def test_wallet_failure_rolls_back_user_creation(register_data):
+    with (
+        patch(
+            "accounts.services.Wallet.objects.using",
+            side_effect=RuntimeError("wallet failed"),
+        ),
+        pytest.raises(RuntimeError, match="wallet failed"),
+    ):
+        User.objects.create_user(**register_data)
+
+    assert not User.objects.filter(email=register_data["email"]).exists()
+
+
+def test_create_superuser_also_creates_wallet():
+    user = User.objects.create_superuser("admin@example.com", "admin", PASSWORD)
+
+    assert user.is_superuser
+    assert user.is_staff
+    assert user.wallet.balance == 0
+
+
+def test_create_user_also_creates_wallet():
+    user = User.objects.create_user("direct@example.com", "direct", PASSWORD)
+
+    assert user.wallet.balance == 0
+
+
+def test_wallet_failure_rolls_back_superuser_creation():
+    with (
+        patch(
+            "accounts.services.Wallet.objects.using",
+            side_effect=RuntimeError("wallet failed"),
+        ),
+        pytest.raises(RuntimeError, match="wallet failed"),
+    ):
+        User.objects.create_superuser("admin@example.com", "admin", PASSWORD)
+
+    assert not User.objects.filter(email="admin@example.com").exists()
+
+
+@pytest.fixture
+def user_admin_client(client):
+    admin = User.objects.create_superuser("admin@example.com", "admin", PASSWORD)
+    client.force_login(admin)
+    return client
+
+
+@pytest.fixture
+def admin_user_data():
+    return {
+        "email": "new@example.com",
+        "username": "newuser",
+        "role": "customer",
+        "password1": PASSWORD,
+        "password2": PASSWORD,
+        "_save": "Save",
+    }
+
+
+def test_admin_creates_user_and_wallet(user_admin_client, admin_user_data):
+    response = user_admin_client.post(
+        reverse("admin:accounts_user_add"), admin_user_data
+    )
+
+    assert response.status_code == 302
+    user = User.objects.get(email=admin_user_data["email"])
+    assert user.check_password(PASSWORD)
+    assert user.wallet.balance == 0
+
+
+def test_admin_wallet_failure_rolls_back_user(user_admin_client, admin_user_data):
+    with (
+        patch(
+            "accounts.admin.create_wallet_for_user",
+            side_effect=RuntimeError("wallet failed"),
+        ),
+        pytest.raises(RuntimeError, match="wallet failed"),
+    ):
+        user_admin_client.post(reverse("admin:accounts_user_add"), admin_user_data)
+
+    assert not User.objects.filter(email=admin_user_data["email"]).exists()
 
 
 def test_register_rejects_duplicate_email(api_client, register_data):

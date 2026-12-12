@@ -1,4 +1,5 @@
 from django.contrib.auth.base_user import BaseUserManager
+from django.db import transaction
 
 
 class UserManager(BaseUserManager):
@@ -13,7 +14,12 @@ class UserManager(BaseUserManager):
             **extra_fields,
         )
         user.set_password(password)
-        user.save(using=self._db)
+        # Load the wallet model only after Django has loaded the user model.
+        from accounts.services import create_wallet_for_user
+
+        with transaction.atomic(using=self.db):
+            user.save(using=self.db)
+            create_wallet_for_user(user)
         return user
 
     def create_superuser(self, email, username, password=None, **extra_fields):

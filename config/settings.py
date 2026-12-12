@@ -52,6 +52,7 @@ INSTALLED_APPS = [
     "accounts",
     "businesses",
     "bookings",
+    "wallet",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
