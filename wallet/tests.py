@@ -37,10 +37,13 @@ def test_existing_users_migration_creates_only_missing_wallets(customer, owner):
     latest = executor.loader.graph.leaf_nodes()
     try:
         executor.migrate(old_target)
-        existing = customer.wallet
+        old_wallet = executor.loader.project_state(old_target).apps.get_model(
+            "wallet", "Wallet"
+        )
+        existing = old_wallet.objects.get(user_id=customer.pk)
         existing.balance = 100
         existing.save()
-        owner.wallet.delete()
+        old_wallet.objects.get(user_id=owner.pk).delete()
         MigrationExecutor(connection).migrate(latest)
 
         existing.refresh_from_db()
