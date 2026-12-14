@@ -67,3 +67,77 @@ class WalletTransaction(models.Model):
                 name="wallet_adjustment_requires_reason",
             ),
         ]
+
+
+class BalanceChangeRequest(models.Model):
+    class Status(models.TextChoices):
+        PROCESSING = "processing", "Processing"
+        SUCCEEDED = "succeeded", "Succeeded"
+        FAILED = "failed", "Failed"
+
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="balance_change_requests",
+    )
+    wallet = models.ForeignKey(
+        Wallet, on_delete=models.PROTECT, related_name="balance_change_requests"
+    )
+    key = models.CharField(max_length=255)
+    type = models.CharField(max_length=20, choices=WalletTransaction.Type.choices)
+    amount = models.BigIntegerField(help_text="Signed amount in whole toman.")
+    booking = models.ForeignKey(
+        "bookings.Booking",
+        on_delete=models.PROTECT,
+        related_name="balance_change_requests",
+        null=True,
+        blank=True,
+    )
+    reason = models.TextField(blank=True)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PROCESSING
+    )
+    result_transaction = models.OneToOneField(
+        WalletTransaction,
+        on_delete=models.PROTECT,
+        related_name="change_request",
+        null=True,
+        blank=True,
+    )
+    error_code = models.CharField(max_length=100, blank=True)
+    error_message = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["actor", "key"], name="balance_request_actor_key_unique"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(key__regex=r"\S"),
+                name="balance_request_key_not_blank",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        status="processing",
+                        result_transaction__isnull=True,
+                        error_code="",
+                        error_message="",
+                    )
+                    | models.Q(
+                        status="succeeded",
+                        result_transaction__isnull=False,
+                        error_code="",
+                        error_message="",
+                    )
+                    | models.Q(
+                        status="failed",
+                        result_transaction__isnull=True,
+                        error_code__regex=r"\S",
+                        error_message__regex=r"\S",
+                    )
+                ),
+                name="balance_request_status_matches_result",
+            ),
+        ]
