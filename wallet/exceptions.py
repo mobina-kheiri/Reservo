@@ -26,3 +26,23 @@ class BalanceLimitError(WalletError):
 class WalletNotFoundError(WalletError):
     code = "wallet_not_found"
     message = "The wallet could not be found."
+
+
+class BookingNotFoundError(WalletError):
+    code = "booking_not_found"
+    message = "The booking could not be found."
+
+
+class IdempotencyKeyConflictError(WalletError):
+    code = "idempotency_key_conflict"
+    message = "This key was already used for a different request."
+
+
+class RequestStillProcessingError(WalletError):
+    code = "request_still_processing"
+    message = "This request is still being processed."
+
+
+class InvalidRequestInputError(WalletError):
+    code = "invalid_request_input"
+    message = "The request input is not valid."
