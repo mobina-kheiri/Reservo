@@ -10,6 +10,7 @@ from wallet.exceptions import (
     InvalidBalanceChangeError,
     InvalidRequestInputError,
     RequestStillProcessingError,
+    WalletAdjustmentPermissionError,
     WalletNotFoundError,
 )
 from wallet.models import BalanceChangeRequest, Wallet, WalletTransaction
@@ -34,11 +35,9 @@ def validate_request_input(*, key, type, amount, reason):
         raise InvalidRequestInputError()
 
 
-def find_request_with_actor_lock(actor_id, key):
-    """Lock the actor and find their request; caller must use transaction.atomic()."""
-    actor = get_user_model().objects.select_for_update().get(pk=actor_id)
-    existing = BalanceChangeRequest.objects.filter(actor=actor, key=key).first()
-    return actor, existing
+def lock_request_actor(actor_id):
+    """Lock the actor; caller must use transaction.atomic()."""
+    return get_user_model().objects.select_for_update().get(pk=actor_id)
 
 
 def check_existing_request(existing, *, wallet_id, type, amount, booking_id, reason):
@@ -62,7 +61,7 @@ def check_existing_request(existing, *, wallet_id, type, amount, booking_id, rea
 def submit_balance_change(
     actor_id, *, key, wallet_id, type, amount, booking_id=None, reason=""
 ):
-    """Record one change or replay its result; callers must enforce permissions."""
+    """Record one change or replay its result; callers must enforce other permissions."""
     validate_request_input(key=key, type=type, amount=amount, reason=reason)
     ids = (
         (actor_id, wallet_id)
@@ -78,7 +77,14 @@ def submit_balance_change(
         raise InvalidRequestInputError()
 
     with transaction.atomic():
-        actor, existing = find_request_with_actor_lock(actor_id, key)
+        actor = lock_request_actor(actor_id)
+        if type == WalletTransaction.Type.ADJUSTMENT and not (
+            actor.is_active
+            and actor.is_staff
+            and actor.has_perm("wallet.adjust_wallet_balance")
+        ):
+            raise WalletAdjustmentPermissionError()
+        existing = BalanceChangeRequest.objects.filter(actor=actor, key=key).first()
         if existing is not None:
             return check_existing_request(
                 existing,

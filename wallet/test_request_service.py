@@ -3,6 +3,7 @@ from threading import Barrier
 from unittest.mock import patch
 
 import pytest
+from django.contrib.auth.models import Group, Permission
 from django.db import close_old_connections
 
 from bookings.services import book_time_slot
@@ -11,6 +12,7 @@ from wallet.exceptions import (
     IdempotencyKeyConflictError,
     InsufficientBalanceError,
     InvalidRequestInputError,
+    WalletAdjustmentPermissionError,
     WalletNotFoundError,
 )
 from wallet.models import BalanceChangeRequest, Wallet, WalletTransaction
@@ -28,6 +30,79 @@ def submit(customer, **changes):
     }
     data.update(changes)
     return submit_balance_change(customer.pk, **data)
+
+
+@pytest.fixture
+def adjustment_permission():
+    return Permission.objects.get(
+        content_type__app_label="wallet", codename="adjust_wallet_balance"
+    )
+
+
+@pytest.mark.parametrize(
+    "is_active,is_staff,has_permission",
+    [
+        (True, True, False),
+        (True, False, True),
+        (False, True, True),
+    ],
+)
+def test_adjustment_denied_without_all_requirements(
+    customer, adjustment_permission, is_active, is_staff, has_permission
+):
+    customer.is_active = is_active
+    customer.is_staff = is_staff
+    customer.save(update_fields=["is_active", "is_staff"])
+    if has_permission:
+        customer.user_permissions.add(adjustment_permission)
+    with pytest.raises(WalletAdjustmentPermissionError):
+        submit(customer, type="adjustment", amount=100, reason="Correction")
+    assert not BalanceChangeRequest.objects.exists()
+    assert not WalletTransaction.objects.exists()
+    assert Wallet.objects.get(pk=customer.wallet.pk).balance == 0
+
+
+def test_adjustment_permission_checked_again_on_retry(customer, adjustment_permission):
+    customer.is_staff = True
+    customer.save(update_fields=["is_staff"])
+    customer.user_permissions.add(adjustment_permission)
+    first = submit(customer, type="adjustment", amount=100, reason="Correction")
+    assert first.status == "succeeded"
+    assert (
+        submit(customer, type="adjustment", amount=100, reason="Correction").pk
+        == first.pk
+    )
+
+    customer.user_permissions.remove(adjustment_permission)
+    with pytest.raises(WalletAdjustmentPermissionError):
+        submit(customer, type="adjustment", amount=100, reason="Correction")
+    assert BalanceChangeRequest.objects.count() == 1
+    assert WalletTransaction.objects.count() == 1
+    assert Wallet.objects.get(pk=customer.wallet.pk).balance == 100
+
+
+def test_denial_does_not_consume_key(customer, adjustment_permission):
+    customer.is_staff = True
+    customer.save(update_fields=["is_staff"])
+    with pytest.raises(WalletAdjustmentPermissionError):
+        submit(customer, type="adjustment", amount=100, reason="Correction")
+    customer.user_permissions.add(adjustment_permission)
+    assert (
+        submit(customer, type="adjustment", amount=100, reason="Correction").status
+        == "succeeded"
+    )
+
+
+def test_staff_can_adjust_with_group_permission(customer, adjustment_permission):
+    customer.is_staff = True
+    customer.save(update_fields=["is_staff"])
+    group = Group.objects.create(name="Wallet adjusters")
+    group.permissions.add(adjustment_permission)
+    customer.groups.add(group)
+    assert (
+        submit(customer, type="adjustment", amount=100, reason="Correction").status
+        == "succeeded"
+    )
 
 
 def test_success_and_retry_are_saved_once(customer):

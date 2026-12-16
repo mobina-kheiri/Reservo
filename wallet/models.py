@@ -12,6 +12,7 @@ class Wallet(models.Model):
     balance = models.BigIntegerField(default=0, help_text="Balance in whole toman.")
 
     class Meta:
+        permissions = [("adjust_wallet_balance", "Can adjust wallet balances")]
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(balance__gte=0),

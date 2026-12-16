@@ -12,7 +12,7 @@ from wallet.services import (
     MAX_BALANCE,
     MIN_AMOUNT,
     check_existing_request,
-    find_request_with_actor_lock,
+    lock_request_actor,
     validate_request_input,
 )
 
@@ -57,18 +57,21 @@ def test_lookup_uses_the_requesting_person_and_key(customer, owner):
         actor=owner, wallet=owner.wallet, key="abc", type="top_up", amount=100
     )
     with transaction.atomic():
-        actor, found = find_request_with_actor_lock(customer.pk, "abc")
+        actor = lock_request_actor(customer.pk)
+        found = BalanceChangeRequest.objects.filter(actor=actor, key="abc").first()
         assert actor.pk == customer.pk
         assert found == sara_request
         assert found != ali_request
-        _, missing = find_request_with_actor_lock(customer.pk, "new-key")
+        missing = BalanceChangeRequest.objects.filter(
+            actor=actor, key="new-key"
+        ).first()
         assert missing is None
 
 
 @pytest.mark.django_db(transaction=True)
 def test_lookup_requires_an_atomic_block(customer):
     with pytest.raises(TransactionManagementError):
-        find_request_with_actor_lock(customer.pk, "abc")
+        lock_request_actor(customer.pk)
 
 
 @pytest.fixture

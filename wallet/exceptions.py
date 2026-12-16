@@ -46,3 +46,8 @@ class RequestStillProcessingError(WalletError):
 class InvalidRequestInputError(WalletError):
     code = "invalid_request_input"
     message = "The request input is not valid."
+
+
+class WalletAdjustmentPermissionError(WalletError):
+    code = "wallet_adjustment_permission_denied"
+    message = "You do not have permission to adjust wallet balances."
