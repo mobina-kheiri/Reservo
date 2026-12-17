@@ -142,3 +142,70 @@ class BalanceChangeRequest(models.Model):
                 name="balance_request_status_matches_result",
             ),
         ]
+
+
+class TopUp(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        COMPLETED = "completed", "Completed"
+        FAILED = "failed", "Failed"
+
+    class Provider(models.TextChoices):
+        SIMULATED = "simulated", "Simulated"
+
+    wallet = models.ForeignKey(Wallet, on_delete=models.PROTECT, related_name="top_ups")
+    amount = models.BigIntegerField(help_text="Requested amount in whole toman.")
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PENDING
+    )
+    provider = models.CharField(max_length=20, choices=Provider.choices)
+    provider_reference = models.CharField(max_length=255, null=True, blank=True)
+    wallet_transaction = models.OneToOneField(
+        WalletTransaction,
+        on_delete=models.PROTECT,
+        related_name="top_up",
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def clean(self):
+        super().clean()
+        if self.wallet_transaction_id:
+            entry = self.wallet_transaction
+            if (
+                entry.wallet_id != self.wallet_id
+                or entry.amount != self.amount
+                or entry.type != WalletTransaction.Type.TOP_UP
+            ):
+                raise ValidationError(
+                    {
+                        "wallet_transaction": "The transaction must be a top-up for the same wallet and amount."
+                    }
+                )
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(amount__gt=0), name="top_up_amount_positive"
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        status__in=["pending", "failed"],
+                        wallet_transaction__isnull=True,
+                    )
+                    | models.Q(status="completed", wallet_transaction__isnull=False)
+                ),
+                name="top_up_status_matches_transaction",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(provider_reference__isnull=True)
+                | models.Q(provider_reference__regex=r"\S"),
+                name="top_up_reference_not_blank",
+            ),
+            models.UniqueConstraint(
+                fields=["provider", "provider_reference"],
+                name="top_up_provider_reference_unique",
+            ),
+        ]
