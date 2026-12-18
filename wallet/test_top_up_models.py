@@ -1,6 +1,7 @@
 import pytest
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
+from django.db.migrations.executor import MigrationExecutor
 from django.db.models.deletion import ProtectedError
 
 from wallet.models import TopUp, WalletTransaction
@@ -21,6 +22,41 @@ def test_new_top_ups_are_pending_and_can_have_no_reference(customer):
     assert first.provider_reference is None and second.provider_reference is None
     assert first.created_at is not None
     assert customer.wallet.balance == 0
+
+
+def test_initiator_and_key_are_paired_and_unique_per_user(customer, owner):
+    make_top_up(customer, initiated_by=customer, idempotency_key="abc")
+    with pytest.raises(IntegrityError), transaction.atomic():
+        make_top_up(customer, initiated_by=customer, idempotency_key="abc")
+    make_top_up(customer, initiated_by=owner, idempotency_key="abc")
+    for fields in [
+        {"initiated_by": customer},
+        {"idempotency_key": "abc"},
+        {"initiated_by": customer, "idempotency_key": "   "},
+    ]:
+        with pytest.raises(IntegrityError), transaction.atomic():
+            make_top_up(customer, **fields)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_existing_top_up_keeps_empty_initiator_and_key_after_migration(customer):
+    old_target = [("wallet", "0006_topup")]
+    executor = MigrationExecutor(connection)
+    latest = executor.loader.graph.leaf_nodes()
+    try:
+        executor.migrate(old_target)
+        old_top_up = executor.loader.project_state(old_target).apps.get_model(
+            "wallet", "TopUp"
+        )
+        old = old_top_up.objects.create(
+            wallet_id=customer.wallet.pk, amount=100, provider="simulated"
+        )
+        MigrationExecutor(connection).migrate(latest)
+        updated = TopUp.objects.get(pk=old.pk)
+        assert updated.initiated_by_id is None
+        assert updated.idempotency_key is None
+    finally:
+        MigrationExecutor(connection).migrate(latest)
 
 
 @pytest.mark.parametrize("amount", [0, -1])

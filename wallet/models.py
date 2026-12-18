@@ -154,6 +154,14 @@ class TopUp(models.Model):
         SIMULATED = "simulated", "Simulated"
 
     wallet = models.ForeignKey(Wallet, on_delete=models.PROTECT, related_name="top_ups")
+    initiated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="initiated_top_ups",
+        null=True,
+        blank=True,
+    )
+    idempotency_key = models.CharField(max_length=255, null=True, blank=True)
     amount = models.BigIntegerField(help_text="Requested amount in whole toman.")
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.PENDING
@@ -186,6 +194,21 @@ class TopUp(models.Model):
 
     class Meta:
         constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(initiated_by__isnull=True, idempotency_key__isnull=True)
+                    | models.Q(
+                        initiated_by__isnull=False,
+                        idempotency_key__isnull=False,
+                        idempotency_key__regex=r"\S",
+                    )
+                ),
+                name="top_up_initiator_key_together",
+            ),
+            models.UniqueConstraint(
+                fields=["initiated_by", "idempotency_key"],
+                name="top_up_initiator_key_unique",
+            ),
             models.CheckConstraint(
                 condition=models.Q(amount__gt=0), name="top_up_amount_positive"
             ),

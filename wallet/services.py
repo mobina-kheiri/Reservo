@@ -10,10 +10,11 @@ from wallet.exceptions import (
     InvalidBalanceChangeError,
     InvalidRequestInputError,
     RequestStillProcessingError,
+    TopUpPermissionError,
     WalletAdjustmentPermissionError,
     WalletNotFoundError,
 )
-from wallet.models import BalanceChangeRequest, Wallet, WalletTransaction
+from wallet.models import BalanceChangeRequest, TopUp, Wallet, WalletTransaction
 
 MAX_BALANCE = 2**63 - 1
 MIN_AMOUNT = -(2**63)
@@ -38,6 +39,50 @@ def validate_request_input(*, key, type, amount, reason):
 def lock_request_actor(actor_id):
     """Lock the actor; caller must use transaction.atomic()."""
     return get_user_model().objects.select_for_update().get(pk=actor_id)
+
+
+def start_top_up(actor_id, *, wallet_id, amount, provider, key):
+    """Create a pending top-up or return the existing one; do not contact a provider."""
+    validate_request_input(key=key, type=provider, amount=amount, reason="")
+    if (
+        any(
+            not isinstance(value, int)
+            or isinstance(value, bool)
+            or not 1 <= value <= MAX_BALANCE
+            for value in (actor_id, wallet_id)
+        )
+        or amount <= 0
+        or provider not in TopUp.Provider.values
+    ):
+        raise InvalidRequestInputError()
+
+    with transaction.atomic():
+        actor = lock_request_actor(actor_id)
+        if not actor.is_active:
+            raise TopUpPermissionError()
+        wallet = (
+            Wallet.objects.select_for_update()
+            .filter(pk=wallet_id, user_id=actor.pk)
+            .first()
+        )
+        if wallet is None:
+            raise TopUpPermissionError()
+        existing = TopUp.objects.filter(initiated_by=actor, idempotency_key=key).first()
+        if existing is not None:
+            if (existing.wallet_id, existing.amount, existing.provider) != (
+                wallet_id,
+                amount,
+                provider,
+            ):
+                raise IdempotencyKeyConflictError()
+            return existing
+        return TopUp.objects.create(
+            wallet=wallet,
+            initiated_by=actor,
+            idempotency_key=key,
+            amount=amount,
+            provider=provider,
+        )
 
 
 def check_existing_request(existing, *, wallet_id, type, amount, booking_id, reason):

@@ -51,3 +51,8 @@ class InvalidRequestInputError(WalletError):
 class WalletAdjustmentPermissionError(WalletError):
     code = "wallet_adjustment_permission_denied"
     message = "You do not have permission to adjust wallet balances."
+
+
+class TopUpPermissionError(WalletError):
+    code = "top_up_permission_denied"
+    message = "You cannot start a top-up for this wallet."
