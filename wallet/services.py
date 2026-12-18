@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from django.contrib.auth import get_user_model
 from django.db import transaction
 
@@ -9,8 +11,11 @@ from wallet.exceptions import (
     InsufficientBalanceError,
     InvalidBalanceChangeError,
     InvalidRequestInputError,
+    ProviderCallInTransactionError,
+    ProviderReferenceError,
     RequestStillProcessingError,
     TopUpPermissionError,
+    TopUpProviderStateError,
     WalletAdjustmentPermissionError,
     WalletNotFoundError,
 )
@@ -80,9 +85,59 @@ def start_top_up(actor_id, *, wallet_id, amount, provider, key):
             wallet=wallet,
             initiated_by=actor,
             idempotency_key=key,
+            provider_request_key=uuid4(),
             amount=amount,
             provider=provider,
         )
+
+
+def start_provider_payment(top_up_id, provider):
+    """Use a trusted provider adapter after commit; do not verify or credit payment."""
+    connection = transaction.get_connection()
+    if connection.in_atomic_block or not connection.get_autocommit():
+        raise ProviderCallInTransactionError()
+
+    top_up = TopUp.objects.get(pk=top_up_id)
+    if top_up.status != TopUp.Status.PENDING or top_up.provider_request_key is None:
+        raise TopUpProviderStateError()
+    if top_up.provider_reference is not None:
+        return top_up
+
+    original = (
+        top_up.wallet_id,
+        top_up.amount,
+        top_up.provider,
+        top_up.provider_request_key,
+    )
+    reference = provider.start_payment(top_up.provider_request_key, top_up.amount)
+    if (
+        not isinstance(reference, str)
+        or not reference.strip()
+        or len(reference) > 255
+        or "\x00" in reference
+    ):
+        raise ProviderReferenceError()
+
+    with transaction.atomic():
+        current = TopUp.objects.select_for_update().get(pk=top_up_id)
+        if (
+            current.status != TopUp.Status.PENDING
+            or (
+                current.wallet_id,
+                current.amount,
+                current.provider,
+                current.provider_request_key,
+            )
+            != original
+        ):
+            raise TopUpProviderStateError()
+        if current.provider_reference is not None:
+            if current.provider_reference != reference:
+                raise ProviderReferenceError()
+            return current
+        current.provider_reference = reference
+        current.save(update_fields=["provider_reference"])
+        return current
 
 
 def check_existing_request(existing, *, wallet_id, type, amount, booking_id, reason):

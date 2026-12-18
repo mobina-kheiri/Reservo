@@ -56,3 +56,18 @@ class WalletAdjustmentPermissionError(WalletError):
 class TopUpPermissionError(WalletError):
     code = "top_up_permission_denied"
     message = "You cannot start a top-up for this wallet."
+
+
+class ProviderCallInTransactionError(WalletError):
+    code = "provider_call_in_transaction"
+    message = "The provider cannot be called inside a database transaction."
+
+
+class TopUpProviderStateError(WalletError):
+    code = "top_up_provider_state"
+    message = "The top-up needs review before contacting the provider."
+
+
+class ProviderReferenceError(WalletError):
+    code = "provider_reference_error"
+    message = "The provider returned an invalid or conflicting reference."

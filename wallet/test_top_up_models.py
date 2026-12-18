@@ -38,6 +38,34 @@ def test_initiator_and_key_are_paired_and_unique_per_user(customer, owner):
             make_top_up(customer, **fields)
 
 
+def test_provider_request_key_is_unique_when_present(customer):
+    from uuid import uuid4
+
+    provider_key = uuid4()
+    make_top_up(customer, provider_request_key=provider_key)
+    with pytest.raises(IntegrityError), transaction.atomic():
+        make_top_up(customer, provider_request_key=provider_key)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_older_top_up_has_no_provider_key_after_migration(customer):
+    old_target = [("wallet", "0007_topup_idempotency_key_topup_initiated_by_and_more")]
+    executor = MigrationExecutor(connection)
+    latest = executor.loader.graph.leaf_nodes()
+    try:
+        executor.migrate(old_target)
+        old_top_up = executor.loader.project_state(old_target).apps.get_model(
+            "wallet", "TopUp"
+        )
+        old = old_top_up.objects.create(
+            wallet_id=customer.wallet.pk, amount=100, provider="simulated"
+        )
+        MigrationExecutor(connection).migrate(latest)
+        assert TopUp.objects.get(pk=old.pk).provider_request_key is None
+    finally:
+        MigrationExecutor(connection).migrate(latest)
+
+
 @pytest.mark.django_db(transaction=True)
 def test_existing_top_up_keeps_empty_initiator_and_key_after_migration(customer):
     old_target = [("wallet", "0006_topup")]

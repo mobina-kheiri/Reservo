@@ -162,6 +162,7 @@ class TopUp(models.Model):
         blank=True,
     )
     idempotency_key = models.CharField(max_length=255, null=True, blank=True)
+    provider_request_key = models.UUIDField(unique=True, null=True, blank=True)
     amount = models.BigIntegerField(help_text="Requested amount in whole toman.")
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.PENDING

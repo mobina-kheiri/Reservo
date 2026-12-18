@@ -33,10 +33,18 @@ def test_start_and_retry_return_same_pending_record(customer):
     assert first.status == "pending"
     assert first.initiated_by == customer
     assert first.idempotency_key == "abc"
+    assert first.provider_request_key is not None
+    assert retry.provider_request_key == first.provider_request_key
     assert first.provider_reference is None
     assert Wallet.objects.get(pk=customer.wallet.pk).balance == 0
     assert not WalletTransaction.objects.exists()
     assert TopUp.objects.count() == 1
+
+
+def test_new_top_ups_have_different_provider_keys(customer):
+    first = start(customer)
+    second = start(customer, key="another-key")
+    assert first.provider_request_key != second.provider_request_key
 
 
 def test_different_amount_with_same_key_is_rejected(customer):
