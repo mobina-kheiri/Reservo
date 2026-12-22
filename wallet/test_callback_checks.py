@@ -12,8 +12,10 @@ from wallet.callback_checks import (
     check_callback,
     handle_failed_callback,
     handle_successful_callback,
+    process_provider_callback,
 )
 from wallet.models import TopUp, Wallet, WalletTransaction
+from wallet.provider_registry import UnsupportedProviderError
 
 pytestmark = pytest.mark.django_db
 
@@ -251,3 +253,44 @@ def test_simultaneous_success_and_failure_report_conflict(top_up, payment):
         assert (success, failure) == (CallbackDecision.REVIEW, CallbackDecision.MATCHED)
         assert balance == 0
         assert not WalletTransaction.objects.exists()
+
+
+def test_entry_rejects_unknown_provider_before_credit(top_up):
+    with pytest.raises(UnsupportedProviderError):
+        process_provider_callback("simulated", {})
+    assert Wallet.objects.get(pk=top_up.wallet_id).balance == 0
+
+
+def test_entry_rejects_mismatched_verified_provider(top_up, payment, monkeypatch):
+    monkeypatch.setattr(
+        "wallet.provider_registry.PROVIDER_VERIFIERS", {"other": FakeVerifier(payment)}
+    )
+    assert process_provider_callback("other", {}) == CallbackDecision.REVIEW
+    assert Wallet.objects.get(pk=top_up.wallet_id).balance == 0
+    assert not WalletTransaction.objects.exists()
+
+
+def test_entry_verifies_once_and_credits_matching_success(top_up, payment, monkeypatch):
+    class CountingVerifier(FakeVerifier):
+        calls = 0
+
+        def verify(self, message):
+            self.calls += 1
+            return super().verify(message)
+
+    verifier = CountingVerifier(payment)
+    monkeypatch.setattr(
+        "wallet.provider_registry.PROVIDER_VERIFIERS", {"simulated": verifier}
+    )
+    assert process_provider_callback("simulated", {}) == CallbackDecision.MATCHED
+    assert verifier.calls == 1
+    assert Wallet.objects.get(pk=top_up.wallet_id).balance == 100
+
+
+def test_entry_pending_does_not_credit(top_up, payment, monkeypatch):
+    monkeypatch.setattr(
+        "wallet.provider_registry.PROVIDER_VERIFIERS",
+        {"simulated": FakeVerifier(replace(payment, status="pending"))},
+    )
+    assert process_provider_callback("simulated", {}) == CallbackDecision.RETRY
+    assert Wallet.objects.get(pk=top_up.wallet_id).balance == 0

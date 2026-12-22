@@ -4,6 +4,7 @@ from enum import Enum
 from django.db import transaction
 
 from wallet.models import TopUp, Wallet, WalletTransaction
+from wallet.provider_registry import get_provider_verifier
 from wallet.services import change_balance
 
 
@@ -55,6 +56,10 @@ def check_callback(message, verifier):
 def handle_failed_callback(message, verifier):
     """Handle verified failure only; the verifier must be a trusted adapter."""
     payment = verifier.verify(message)
+    return _handle_verified_failure(payment)
+
+
+def _handle_verified_failure(payment):
     if not valid_payment(payment):
         return CallbackDecision.REVIEW
     if payment.status != "failed":
@@ -84,6 +89,10 @@ def handle_failed_callback(message, verifier):
 def handle_successful_callback(message, verifier):
     """Handle success using a trusted verifier; caller must protect that boundary."""
     payment = verifier.verify(message)
+    return _handle_verified_success(payment)
+
+
+def _handle_verified_success(payment):
     if not valid_payment(payment) or payment.status != "succeeded":
         return CallbackDecision.REVIEW
 
@@ -122,3 +131,16 @@ def handle_successful_callback(message, verifier):
         top_up.status = TopUp.Status.COMPLETED
         top_up.save(update_fields=["wallet_transaction", "status"])
         return CallbackDecision.MATCHED
+
+
+def process_provider_callback(provider, message):
+    """Entry point: select a trusted verifier and verify exactly once."""
+    verifier = get_provider_verifier(provider)
+    payment = verifier.verify(message)
+    if not valid_payment(payment) or payment.provider != provider:
+        return CallbackDecision.REVIEW
+    if payment.status == "failed":
+        return _handle_verified_failure(payment)
+    if payment.status == "succeeded":
+        return _handle_verified_success(payment)
+    return CallbackDecision.RETRY
