@@ -3,7 +3,8 @@ from enum import Enum
 
 from django.db import transaction
 
-from wallet.models import TopUp
+from wallet.models import TopUp, Wallet, WalletTransaction
+from wallet.services import change_balance
 
 
 class CallbackDecision(Enum):
@@ -77,4 +78,47 @@ def handle_failed_callback(message, verifier):
             return CallbackDecision.REVIEW
         top_up.status = TopUp.Status.FAILED
         top_up.save(update_fields=["status"])
+        return CallbackDecision.MATCHED
+
+
+def handle_successful_callback(message, verifier):
+    """Handle success using a trusted verifier; caller must protect that boundary."""
+    payment = verifier.verify(message)
+    if not valid_payment(payment) or payment.status != "succeeded":
+        return CallbackDecision.REVIEW
+
+    candidate = (
+        TopUp.objects.filter(
+            provider=payment.provider, provider_reference=payment.reference
+        )
+        .values("pk", "wallet_id")
+        .first()
+    )
+    if candidate is None:
+        return CallbackDecision.RETRY
+
+    with transaction.atomic():
+        wallet = (
+            Wallet.objects.select_for_update().filter(pk=candidate["wallet_id"]).first()
+        )
+        top_up = TopUp.objects.select_for_update().filter(pk=candidate["pk"]).first()
+        if wallet is None or top_up is None:
+            return CallbackDecision.RETRY
+        if (
+            top_up.wallet_id != wallet.pk
+            or top_up.provider != payment.provider
+            or top_up.provider_reference != payment.reference
+            or top_up.amount != payment.amount_toman
+        ):
+            return CallbackDecision.REVIEW
+        if top_up.status == TopUp.Status.COMPLETED:
+            return CallbackDecision.MATCHED
+        if top_up.status != TopUp.Status.PENDING:
+            return CallbackDecision.REVIEW
+        entry = change_balance(
+            wallet.pk, type=WalletTransaction.Type.TOP_UP, amount=top_up.amount
+        )
+        top_up.wallet_transaction = entry
+        top_up.status = TopUp.Status.COMPLETED
+        top_up.save(update_fields=["wallet_transaction", "status"])
         return CallbackDecision.MATCHED

@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from threading import Barrier
+from unittest.mock import patch
 
 import pytest
 from django.db import close_old_connections
@@ -10,6 +11,7 @@ from wallet.callback_checks import (
     VerifiedPayment,
     check_callback,
     handle_failed_callback,
+    handle_successful_callback,
 )
 from wallet.models import TopUp, Wallet, WalletTransaction
 
@@ -166,3 +168,86 @@ def test_concurrent_failed_callbacks_leave_one_failed_top_up(top_up, payment):
     assert TopUp.objects.get(pk=top_up_id).status == "failed"
     assert Wallet.objects.get(pk=wallet_id).balance == 0
     assert not WalletTransaction.objects.exists()
+
+
+def test_success_and_retry_credit_only_once(top_up, payment):
+    verifier = FakeVerifier(payment)
+    assert handle_successful_callback({}, verifier) == CallbackDecision.MATCHED
+    assert handle_successful_callback({}, verifier) == CallbackDecision.MATCHED
+    top_up.refresh_from_db()
+    assert top_up.status == "completed"
+    assert top_up.wallet_transaction.amount == 100
+    assert Wallet.objects.get(pk=top_up.wallet_id).balance == 100
+    assert WalletTransaction.objects.count() == 1
+
+
+def test_success_rolls_back_if_top_up_save_fails(top_up, payment):
+    with (
+        patch.object(TopUp, "save", side_effect=RuntimeError("failed")),
+        pytest.raises(RuntimeError),
+    ):
+        handle_successful_callback({}, FakeVerifier(payment))
+    top_up.refresh_from_db()
+    assert top_up.status == "pending"
+    assert Wallet.objects.get(pk=top_up.wallet_id).balance == 0
+    assert not WalletTransaction.objects.exists()
+
+
+def test_success_for_failed_top_up_needs_review(top_up, payment):
+    TopUp.objects.filter(pk=top_up.pk).update(status="failed")
+    assert (
+        handle_successful_callback({}, FakeVerifier(payment)) == CallbackDecision.REVIEW
+    )
+    assert Wallet.objects.get(pk=top_up.wallet_id).balance == 0
+    assert not WalletTransaction.objects.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_simultaneous_success_callbacks_credit_once(top_up, payment):
+    wallet_id = top_up.wallet_id
+    barrier = Barrier(2)
+
+    def run():
+        close_old_connections()
+        try:
+            barrier.wait(timeout=10)
+            return handle_successful_callback({}, FakeVerifier(payment))
+        finally:
+            close_old_connections()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: run(), range(2)))
+    assert results == [CallbackDecision.MATCHED, CallbackDecision.MATCHED]
+    assert Wallet.objects.get(pk=wallet_id).balance == 100
+    assert WalletTransaction.objects.count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_simultaneous_success_and_failure_report_conflict(top_up, payment):
+    top_up_id, wallet_id = top_up.pk, top_up.wallet_id
+    barrier = Barrier(2)
+
+    def run(status):
+        close_old_connections()
+        try:
+            barrier.wait(timeout=10)
+            verifier = FakeVerifier(replace(payment, status=status))
+            if status == "succeeded":
+                return handle_successful_callback({}, verifier)
+            return handle_failed_callback({}, verifier)
+        finally:
+            close_old_connections()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        success, failure = list(pool.map(run, ["succeeded", "failed"]))
+    saved = TopUp.objects.get(pk=top_up_id)
+    balance = Wallet.objects.get(pk=wallet_id).balance
+    if saved.status == "completed":
+        assert (success, failure) == (CallbackDecision.MATCHED, CallbackDecision.REVIEW)
+        assert balance == 100
+        assert WalletTransaction.objects.count() == 1
+    else:
+        assert saved.status == "failed"
+        assert (success, failure) == (CallbackDecision.REVIEW, CallbackDecision.MATCHED)
+        assert balance == 0
+        assert not WalletTransaction.objects.exists()
