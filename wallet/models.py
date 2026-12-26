@@ -233,3 +233,59 @@ class TopUp(models.Model):
                 name="top_up_provider_reference_unique",
             ),
         ]
+
+
+class VerifiedCallbackEvent(models.Model):
+    class ProcessingStatus(models.TextChoices):
+        PENDING = "pending", "Pending"
+        PROCESSED = "processed", "Processed"
+        REVIEW = "review", "Review"
+
+    class PaymentStatus(models.TextChoices):
+        PENDING = "pending", "Pending"
+        SUCCEEDED = "succeeded", "Succeeded"
+        FAILED = "failed", "Failed"
+
+    provider = models.CharField(max_length=20, choices=TopUp.Provider.choices)
+    event_id = models.CharField(max_length=255)
+    payment_reference = models.CharField(max_length=255)
+    payment_status = models.CharField(max_length=20, choices=PaymentStatus.choices)
+    original_amount = models.CharField(max_length=255)
+    original_unit = models.CharField(max_length=50)
+    amount_toman = models.BigIntegerField(null=True, blank=True)
+    processing_status = models.CharField(
+        max_length=20,
+        choices=ProcessingStatus.choices,
+        default=ProcessingStatus.PENDING,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["provider", "event_id"],
+                name="callback_event_provider_id_unique",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    provider__regex=r"\S",
+                    event_id__regex=r"\S",
+                    payment_reference__regex=r"\S",
+                    original_amount__regex=r"\S",
+                    original_unit__regex=r"\S",
+                ),
+                name="callback_event_fields_nonblank",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    payment_status__in=["pending", "succeeded", "failed"]
+                ),
+                name="callback_event_payment_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    processing_status__in=["pending", "processed", "review"]
+                ),
+                name="callback_event_processing_valid",
+            ),
+        ]
