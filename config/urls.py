@@ -19,6 +19,8 @@ from django.contrib import admin
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
+from wallet.views import provider_callback
+
 from .views import health_check
 
 handler404 = "config.views.api_not_found"
@@ -27,6 +29,11 @@ handler500 = "config.views.api_server_error"
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("health/", health_check, name="health-check"),
+    path(
+        "api/v1/wallet/callback/<str:provider>/",
+        provider_callback,
+        name="provider-callback",
+    ),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path(
         "api/docs/",

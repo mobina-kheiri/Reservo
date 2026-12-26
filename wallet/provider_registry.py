@@ -5,6 +5,10 @@ class UnsupportedProviderError(Exception):
     """The application has no trusted verifier for this provider."""
 
 
+class CallbackVerificationError(Exception):
+    """A provider verifier could not trust the callback message."""
+
+
 # Add real provider verifiers only after their verification has been implemented.
 PROVIDER_VERIFIERS = MappingProxyType({})
 
