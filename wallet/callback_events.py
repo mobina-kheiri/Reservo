@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from enum import Enum
 
 from django.db import IntegrityError, transaction
 
@@ -15,6 +16,26 @@ class InvalidVerifiedEventError(Exception):
 class EventSaveResult:
     event: VerifiedCallbackEvent
     conflict: CallbackEventConflict | None = None
+
+
+class EventProcessingDecision(Enum):
+    READY = "ready"
+    PROCESSED = "processed"
+    REVIEW = "review"
+
+
+def lock_event_for_processing(event_id):
+    """Lock and check an event; caller must hold transaction.atomic() throughout use."""
+    event = VerifiedCallbackEvent.objects.select_for_update().get(pk=event_id)
+    if event.processing_status == VerifiedCallbackEvent.ProcessingStatus.PROCESSED:
+        return event, EventProcessingDecision.PROCESSED
+    if event.processing_status == VerifiedCallbackEvent.ProcessingStatus.REVIEW:
+        return event, EventProcessingDecision.REVIEW
+    if event.conflicts.exists():
+        event.processing_status = VerifiedCallbackEvent.ProcessingStatus.REVIEW
+        event.save(update_fields=["processing_status"])
+        return event, EventProcessingDecision.REVIEW
+    return event, EventProcessingDecision.READY
 
 
 def save_new_verified_event(provider, message):
