@@ -289,3 +289,35 @@ class VerifiedCallbackEvent(models.Model):
                 name="callback_event_processing_valid",
             ),
         ]
+
+
+class CallbackEventConflict(models.Model):
+    original_event = models.ForeignKey(
+        VerifiedCallbackEvent, on_delete=models.PROTECT, related_name="conflicts"
+    )
+    payment_reference = models.CharField(max_length=255)
+    payment_status = models.CharField(
+        max_length=20, choices=VerifiedCallbackEvent.PaymentStatus.choices
+    )
+    original_amount = models.CharField(max_length=255)
+    original_unit = models.CharField(max_length=50)
+    amount_toman = models.BigIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(
+                    payment_reference__regex=r"\S",
+                    original_amount__regex=r"\S",
+                    original_unit__regex=r"\S",
+                ),
+                name="callback_conflict_fields_nonblank",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    payment_status__in=["pending", "succeeded", "failed"]
+                ),
+                name="callback_conflict_status_valid",
+            ),
+        ]
