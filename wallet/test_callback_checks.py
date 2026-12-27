@@ -149,6 +149,27 @@ def test_success_does_not_get_treated_as_failure(top_up, payment):
     assert top_up.status == "pending"
 
 
+def test_non_exact_verified_amount_is_preserved_but_cannot_credit(top_up, payment):
+    verified = replace(
+        payment,
+        event_id="event-1",
+        original_amount="100.5",
+        original_unit="toman",
+        amount_toman=None,
+    )
+    assert verified.event_id == "event-1"
+    assert verified.original_amount == "100.5"
+    assert verified.original_unit == "toman"
+    assert (
+        handle_successful_callback({}, FakeVerifier(verified))
+        == CallbackDecision.REVIEW
+    )
+    top_up.refresh_from_db()
+    assert top_up.status == "pending"
+    assert Wallet.objects.get(pk=top_up.wallet_id).balance == 0
+    assert not WalletTransaction.objects.exists()
+
+
 @pytest.mark.django_db(transaction=True)
 def test_concurrent_failed_callbacks_leave_one_failed_top_up(top_up, payment):
     top_up_id = top_up.pk

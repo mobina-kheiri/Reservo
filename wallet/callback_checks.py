@@ -18,8 +18,11 @@ class CallbackDecision(Enum):
 class VerifiedPayment:
     provider: str
     reference: str
-    amount_toman: int
+    amount_toman: int | None
     status: str
+    event_id: str | None = None
+    original_amount: str | None = None
+    original_unit: str | None = None
 
 
 def valid_payment(payment):
