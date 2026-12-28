@@ -7,6 +7,7 @@ from wallet.callback_checks import (
     CallbackDecision,
     VerifiedPayment,
     _handle_verified_failure,
+    _handle_verified_success,
 )
 from wallet.models import CallbackEventConflict, TopUp, VerifiedCallbackEvent
 from wallet.provider_registry import get_provider_verifier
@@ -44,13 +45,13 @@ def lock_event_for_processing(event_id):
     return event, EventProcessingDecision.READY
 
 
-def process_failed_event(event_id):
-    """Process a saved, trusted failure event without contacting a provider."""
+def process_verified_event(event_id):
+    """Process a saved, trusted event without contacting a provider."""
     with transaction.atomic():
         event, decision = lock_event_for_processing(event_id)
         if decision != EventProcessingDecision.READY:
             return decision
-        if event.payment_status != VerifiedCallbackEvent.PaymentStatus.FAILED:
+        if event.payment_status == VerifiedCallbackEvent.PaymentStatus.PENDING:
             return EventProcessingDecision.NOT_HANDLED
 
         payment = VerifiedPayment(
@@ -59,7 +60,10 @@ def process_failed_event(event_id):
             amount_toman=event.amount_toman,
             status=event.payment_status,
         )
-        result = _handle_verified_failure(payment)
+        if event.payment_status == VerifiedCallbackEvent.PaymentStatus.FAILED:
+            result = _handle_verified_failure(payment)
+        else:
+            result = _handle_verified_success(payment)
         if result == CallbackDecision.RETRY:
             return EventProcessingDecision.RETRY
         if result == CallbackDecision.REVIEW:
