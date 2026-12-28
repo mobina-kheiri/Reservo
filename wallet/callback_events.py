@@ -3,7 +3,11 @@ from enum import Enum
 
 from django.db import IntegrityError, transaction
 
-from wallet.callback_checks import VerifiedPayment
+from wallet.callback_checks import (
+    CallbackDecision,
+    VerifiedPayment,
+    _handle_verified_failure,
+)
 from wallet.models import CallbackEventConflict, TopUp, VerifiedCallbackEvent
 from wallet.provider_registry import get_provider_verifier
 
@@ -22,6 +26,8 @@ class EventProcessingDecision(Enum):
     READY = "ready"
     PROCESSED = "processed"
     REVIEW = "review"
+    RETRY = "retry"
+    NOT_HANDLED = "not_handled"
 
 
 def lock_event_for_processing(event_id):
@@ -36,6 +42,33 @@ def lock_event_for_processing(event_id):
         event.save(update_fields=["processing_status"])
         return event, EventProcessingDecision.REVIEW
     return event, EventProcessingDecision.READY
+
+
+def process_failed_event(event_id):
+    """Process a saved, trusted failure event without contacting a provider."""
+    with transaction.atomic():
+        event, decision = lock_event_for_processing(event_id)
+        if decision != EventProcessingDecision.READY:
+            return decision
+        if event.payment_status != VerifiedCallbackEvent.PaymentStatus.FAILED:
+            return EventProcessingDecision.NOT_HANDLED
+
+        payment = VerifiedPayment(
+            provider=event.provider,
+            reference=event.payment_reference,
+            amount_toman=event.amount_toman,
+            status=event.payment_status,
+        )
+        result = _handle_verified_failure(payment)
+        if result == CallbackDecision.RETRY:
+            return EventProcessingDecision.RETRY
+        if result == CallbackDecision.REVIEW:
+            event.processing_status = VerifiedCallbackEvent.ProcessingStatus.REVIEW
+            event.save(update_fields=["processing_status"])
+            return EventProcessingDecision.REVIEW
+        event.processing_status = VerifiedCallbackEvent.ProcessingStatus.PROCESSED
+        event.save(update_fields=["processing_status"])
+        return EventProcessingDecision.PROCESSED
 
 
 def save_new_verified_event(provider, message):
