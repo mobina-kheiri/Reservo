@@ -17,6 +17,10 @@ class InvalidVerifiedEventError(Exception):
     """The trusted verifier did not return storable event details."""
 
 
+class EventFlowInTransactionError(Exception):
+    """Event saving must commit before processing begins."""
+
+
 @dataclass(frozen=True)
 class EventSaveResult:
     event: VerifiedCallbackEvent
@@ -73,6 +77,17 @@ def process_verified_event(event_id):
         event.processing_status = VerifiedCallbackEvent.ProcessingStatus.PROCESSED
         event.save(update_fields=["processing_status"])
         return EventProcessingDecision.PROCESSED
+
+
+def save_and_process_callback(provider, message):
+    """Commit the verified event before processing it in a separate transaction."""
+    connection = transaction.get_connection()
+    if connection.in_atomic_block or not connection.get_autocommit():
+        raise EventFlowInTransactionError()
+    result = save_new_verified_event(provider, message)
+    if result.conflict is not None:
+        return EventProcessingDecision.REVIEW
+    return process_verified_event(result.event.pk)
 
 
 def save_new_verified_event(provider, message):
